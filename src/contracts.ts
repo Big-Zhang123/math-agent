@@ -210,6 +210,12 @@ export interface ProviderDef {
   autoPreload?: boolean;
   /** 预载后保持驻留时间（Ollama keep_alive，如 10m） */
   keepAlive?: string;
+  /** 使用 Ollama 原生 /api/chat 协议（支持 options.num_ctx 大上下文、think 开关、images base64） */
+  nativeApi?: 'ollama';
+  /** Ollama 上下文长度（num_ctx）；默认 32768，避免长题讲解时 prompt + 输出被 16k 截断 */
+  ollamaContext?: number;
+  /** Ollama 是否让思考模型输出思考过程（false = 关闭思考，识图/讲解直接给结果） */
+  ollamaThink?: boolean;
   models?: { vision?: string[]; reasoning?: string[] };
 }
 

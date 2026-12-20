@@ -31,7 +31,7 @@
 | `anthropic`（Claude） | 默认 `thinking:{type:"adaptive"}` + `output_config:{effort:"low"}`；规则 `claude-3*` 与 `claude-*-4-0~4-5` → `thinking:{type:"enabled",budget_tokens:1024}` | `{}`（不传思考字段；Anthropic 默认不主动开启扩展思考） | 4.6+ 用 adaptive thinking + `output_config.effort`；旧模型用 `budget_tokens`（必须小于 `max_tokens`，本项目 4096/8192 足够） |
 | `hunyuan`（腾讯混元） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `thinking:{type:"disabled"}` | 混元深度思考：`thinking.type` 开关 + `reasoning_effort` 档位 |
 | `custom` | 不注入任何字段 | 不注入任何字段 | 自定义端点参数未知，避免因多余字段报错；仍发送 `temperature` |
-| `ollama`（本机，仅桌面显示） | 不注入任何字段 | 不注入任何字段 | 本机 Ollama 默认走模型自身行为；保留 `temperature` 与 `max_tokens`；调用前先 `POST /api/generate {model, keep_alive:"10m"}` 预载进 GPU/显存 |
+| `ollama`（本机，仅桌面显示） | 不注入任何字段 | 不注入任何字段 | 走 Ollama 原生 `/api/chat`：`options.num_ctx=32768`、`think=false`（`ollamaThink`）、`options.num_predict=maxTokens`、`options.temperature`；识图图片转 `messages[].images` base64；调用前先 `POST /api/generate {model, keep_alive:"10m", options:{num_ctx:32768}}` 预载进 GPU/显存；`solveMaxTokens=16384` |
 
 > 说明：`default` 档的目标是「识图/探测时尽量不思考」——支持关闭思考的厂商（Seed、DeepSeek、GLM 一般模型、千问、MiMo、混元、Kimi K2.6、MiniMax M3 等）直接 `disabled/false`；不能彻底关闭的始终思考模型（GLM-5.3/5.4、Kimi K3/K2.7、MiniMax M4/M3.1-Flash、Grok 4.5+、OpenAI 推理模型）取该厂商可用的最低档（`low`/`minimal`）或 `{}`，避免默认高档位在识图阶段把输出 token 耗光。`low` 档用于讲解与修复回灌，取最低思考档位。模型名特例写在 `thinking.rules`（正则 `match`）。另外 MiMo V2.6、Kimi K3、Qwen3.5+/Qwen4、Seed 2.x、MiniMax M4、DeepSeek V4 等全模态思考模型在 `modelFit.ts` 中归为「识图 + 推理」，不再误判成仅文字。
 

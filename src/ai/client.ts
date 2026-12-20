@@ -74,7 +74,7 @@ export async function preloadModel(o: { provider: ProviderDef; apiKey?: string; 
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(o.apiKey ? { Authorization: `Bearer ${o.apiKey}` } : {}) },
-      body: JSON.stringify({ model: o.model, keep_alive: keepAlive }),
+      body: JSON.stringify({ model: o.model, keep_alive: keepAlive, options: { num_ctx: o.provider.ollamaContext ?? 32768 } }),
       signal: ctrl.signal,
     });
     const ms = Math.round(performance.now() - t0);
@@ -102,6 +102,19 @@ function toOpenAIContent(content: string | ContentPart[]) {
   return content.map(part => part.type === 'text'
     ? { type: 'text', text: part.text }
     : { type: 'image_url', image_url: { url: part.dataUrl } });
+}
+
+/** Ollama 原生 /api/chat 消息格式：图片放 images: [base64]，文本拼成 content。 */
+function toOllamaMessages(messages: ChatMessage[]) {
+  return messages.map(m => {
+    if (typeof m.content === 'string') return { role: m.role, content: m.content };
+    const texts: string[] = []; const images: string[] = [];
+    for (const p of m.content) {
+      if (p.type === 'text') texts.push(p.text);
+      else { const mm = /^data:[^;]+;base64,(.*)$/.exec(p.dataUrl); if (mm) images.push(mm[1]); }
+    }
+    return { role: m.role, content: texts.join('\n'), ...(images.length ? { images } : {}) };
+  });
 }
 
 function toAnthropicContent(content: string | ContentPart[]) {
@@ -170,14 +183,27 @@ function parseSseBody(raw: string): any | null {
 
 export async function chat(o: ChatOpts): Promise<ChatResult> {
   const base = (o.baseUrl || o.provider.baseUrl).replace(/\/+$/, '');
-  const url = o.provider.protocol === 'anthropic' ? `${base}/messages` : `${base}/chat/completions`;
+  const useOllamaNative = o.provider.nativeApi === 'ollama';
+  const url = useOllamaNative ? `${ollamaRoot(base)}/api/chat` : o.provider.protocol === 'anthropic' ? `${base}/messages` : `${base}/chat/completions`;
   const thinkingLevel: ThinkingLevel = o.thinking ?? 'default';
   const thinkFields = thinkingFields(o.provider, o.model, thinkingLevel);
   // 预设厂商的思考模型很多固定/不支持 temperature（传入可能 400）；厂商配置了 thinking 时默认不发送 temperature
   const omitTemp = !!o.provider.thinking;
   console.info('[math-agent] AI 请求', { provider: o.provider.id, model: o.model, url, thinking: thinkingLevel, thinkFields });
   let body: Record<string, unknown>;
-  if (o.provider.protocol === 'anthropic') {
+  if (useOllamaNative) {
+    // 走 Ollama 原生接口：可指定 options.num_ctx（大上下文，避免长讲解被截断）与 think（关闭思考模型的思考过程）
+    body = {
+      model: o.model, stream: false,
+      messages: toOllamaMessages(o.messages),
+      ...(o.provider.ollamaThink !== undefined ? { think: o.provider.ollamaThink } : {}),
+      options: {
+        num_ctx: o.provider.ollamaContext ?? 32768,
+        ...(omitTemp ? {} : { temperature: o.temperature ?? 0.2 }),
+        num_predict: o.maxTokens ?? 4096,
+      },
+    };
+  } else if (o.provider.protocol === 'anthropic') {
     const sys = o.messages.filter(m => m.role === 'system').map(m => typeof m.content === 'string' ? m.content : '').join('\n\n');
     body = {
       model: o.model, max_tokens: o.maxTokens ?? 4096,
@@ -259,7 +285,13 @@ export async function chat(o: ChatOpts): Promise<ChatResult> {
     let finishReason: string | undefined;
     let reasoningLen = 0;
     let messageKeys: string[] = [];
-    if (o.provider.protocol === 'anthropic') {
+    if (useOllamaNative) {
+      const msg = data.message ?? {};
+      text = typeof msg.content === 'string' ? msg.content : '';
+      reasoningLen = typeof msg.thinking === 'string' ? msg.thinking.length : 0;
+      finishReason = data.done_reason ?? (data.done ? 'stop' : undefined);
+      usage = { input: data.prompt_eval_count, output: data.eval_count };
+    } else if (o.provider.protocol === 'anthropic') {
       text = (data.content ?? []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
       usage = { input: data.usage?.input_tokens, output: data.usage?.output_tokens };
       finishReason = data.stop_reason;
@@ -332,7 +364,7 @@ export async function probeText(provider: ProviderDef, apiKey: string, model: st
     timeoutMs = Math.max(timeoutMs, 300000);
   }
   const r = await chat({
-    provider, apiKey, baseUrl, model, timeoutMs, maxTokens: 8, thinking: 'default', messages: [
+    provider, apiKey, baseUrl, model, timeoutMs, maxTokens: provider.noKey ? 64 : 8, thinking: 'default', messages: [
       { role: 'system', content: '你是连通性测试助手。' },
       { role: 'user', content: '只回复两个字：正常' },
     ],

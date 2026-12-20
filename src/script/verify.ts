@@ -66,29 +66,51 @@ export function runChecks(script: ParsedScript): CheckResult[] {
       let detail = '';
       let ok = true;
       try {
-        // 语法：@check ID | let a=1; b=a+1; expect b=2
+        // 语法：@check ID | let a=1; b=a+1; expect b=2（也容忍 let a=1, b=2 的逗号写法，逗号只在不位于括号内时当分隔符）
         // 第一个子句必须 let；expect 之前的分号子句（可省略重复的 let）都是赋值。
         const rawClauses = ck.raw.slice(ck.raw.indexOf('|') + 1).split(';').map(s => s.trim()).filter(Boolean);
+        const splitAssigns = (s: string): string[] => {
+          const out: string[] = []; let depth = 0, cur = '';
+          for (const ch of s) {
+            if (ch === '(') depth++;
+            else if (ch === ')') depth = Math.max(0, depth - 1);
+            if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
+          }
+          out.push(cur);
+          return out.map(x => x.trim()).filter(Boolean);
+        };
         let seenLet = false;
         for (const cl of rawClauses) {
           if (cl.startsWith('expect ')) continue;
           let body = cl;
           if (body.startsWith('let ')) { seenLet = true; body = body.slice(4).trim(); }
           else if (!seenLet) throw new Error('@check 缺少 let 子句');
-          const eq = body.indexOf('=');
-          if (eq < 0) throw new Error(`let 缺少 = ：${cl}`);
-          const name = body.slice(0, eq).trim();
-          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`变量名不合法：${name}`);
-          vars[name] = evalExpr(body.slice(eq + 1), vars);
+          for (const rawPart of splitAssigns(body)) {
+            const part = rawPart.replace(/^let\s+/, '').trim();
+            const eq = part.indexOf('=');
+            if (eq < 0) throw new Error(`let 缺少 = ：${cl}`);
+            const name = part.slice(0, eq).trim();
+            if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`变量名不合法：${name}`);
+            vars[name] = evalExpr(part.slice(eq + 1), vars);
+          }
         }
         if (!seenLet) throw new Error('@check 缺少 let 子句');
         const ex = ck.expect;
         const eq = ex.indexOf('=');
         if (eq < 0) throw new Error('expect 缺少 =');
-        const lhs = evalExpr(ex.slice(0, eq), vars);
-        const rhs = evalExpr(ex.slice(eq + 1), vars);
-        ok = Math.abs(lhs - rhs) <= 1e-6;
-        detail = `lhs=${lhs} rhs=${rhs}`;
+        const lhsSrc = ex.slice(0, eq).trim(), rhsSrc = ex.slice(eq + 1).trim();
+        if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(lhsSrc) && !(lhsSrc in vars) && /[A-Za-z_+\-*/^(]/.test(rhsSrc)) {
+          // 宽容写法：expect BOC=AOB-AOC（左边是还没赋值的结论变量，右边是算式）→ 先把算式算出来赋给 BOC
+          const val = evalExpr(rhsSrc, vars);
+          vars[lhsSrc] = val;
+          ok = true;
+          detail = `${lhsSrc}=${val}（由 ${rhsSrc} 算出）`;
+        } else {
+          const lhs = evalExpr(lhsSrc, vars);
+          const rhs = evalExpr(rhsSrc, vars);
+          ok = Math.abs(lhs - rhs) <= 1e-6;
+          detail = `lhs=${lhs} rhs=${rhs}`;
+        }
       } catch (e) {
         ok = false; detail = (e as Error).message;
       }
@@ -119,6 +141,13 @@ export function verifyScript(script: ParsedScript, problem: Problem, opts: Verif
     if (scene.has(id)) return true;
     const m = /^arc_([A-Za-z])([A-Za-z])([A-Za-z])$/.exec(id);
     if (m && scene.has(`pt_${m[1]}`) && scene.has(`pt_${m[2]}`) && scene.has(`pt_${m[3]}`)) return true;
+    // 宽容写法：模型可能省略前缀直接写点名/射线名/角名（O → pt_O，OM → ray_OM/seg_OM，AOB → arc_AOB）
+    if (/^[A-Za-z]$/.test(id) && scene.has(`pt_${id}`)) return true;
+    if (/^[A-Za-z]{2}$/.test(id) && (scene.has(`ray_${id}`) || scene.has(`seg_${id}`) || scene.has(`seg_${id[1]}${id[0]}`))) return true;
+    if (/^[A-Za-z]{3}$/.test(id) && scene.has(`pt_${id[0]}`) && scene.has(`pt_${id[1]}`) && scene.has(`pt_${id[2]}`)) return true;
+    // 射线/线段两端点都在图上但图元没被识图模型单独列出时，也允许引用（按两点确定）
+    const rm = /^(?:ray|seg)_([A-Za-z])([A-Za-z])$/.exec(id);
+    if (rm && scene.has(`pt_${rm[1]}`) && scene.has(`pt_${rm[2]}`)) return true;
     if (/^(label_|bisector_|pos_|arrow_|speed_)/.test(id)) return true;
     return false;
   };

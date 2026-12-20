@@ -191,7 +191,7 @@ export async function recognize(rt: ProviderRuntime, imageDataUrl: string, clean
   const r = await chat({
     provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model,
     messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: parts }],
-    maxTokens: 8192, temperature: 0.1, signal, timeoutMs: 120000, thinking: 'default',
+    maxTokens: 8192, temperature: 0.1, signal, timeoutMs: rt.provider.noKey ? 300000 : 120000, thinking: 'default',
   });
   if (!r.ok) return { ok: false, error: r.error, raw: r.text };
   const ocr = extractJson<OCRResult>(r.text);
@@ -252,7 +252,7 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
     provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model,
     messages: [
       { role: 'system', content: SYSTEM_PROMPT + '\n\n' + knowledgeBlock(allowed) },
-      { role: 'user', content: userContent + '\n\n' + solvePrompt(problem.system, allowed, problem.hasFigure) },
+      { role: 'user', content: userContent + '\n\n' + solvePrompt(problem.system, allowed, problem.hasFigure, undefined, problem.subQuestions) },
     ],
     maxTokens: solveMaxTokens, temperature: 0.3, signal, timeoutMs: 300000, thinking: 'low',
   });

@@ -70,6 +70,9 @@ export function expandFigureEvidence(ids: string[], spec: FigureSpec | null | un
     if ((m = /^tick_([A-Za-z])([A-Za-z])$/.exec(id))) { out.add(id); addSeg(m[1], m[2]); continue; }
     if ((m = /^equalArc_([A-Za-z])([A-Za-z])([A-Za-z])$/.exec(id))) { out.add(id); addAngle(m[1], m[2], m[3]); continue; }
     if (/^[A-Za-z]$/.test(id)) { addPoint(id); continue; }
+    // 宽容写法：不带前缀的 OM（射线/线段）、AOB（角）
+    if (/^[A-Za-z]{2}$/.test(id)) { addRay(id[0], id[1]); addSeg(id[0], id[1]); continue; }
+    if (/^[A-Za-z]{3}$/.test(id)) { addAngle(id[0], id[1], id[2]); continue; }
     if (scene.idSet.has(id)) out.add(id);
   }
   return out;

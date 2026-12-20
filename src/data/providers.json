@@ -160,6 +160,7 @@
       "baseUrl": "http://127.0.0.1:11434/v1", "modelsEndpoint": "/models",
       "consoleUrl": "",
       "desktopOnly": true, "noKey": true, "autoPreload": true, "keepAlive": "10m",
+      "nativeApi": "ollama", "ollamaContext": 32768, "ollamaThink": false,
       "solveMaxTokens": 16384,
       "models": { "vision": [], "reasoning": [] }
     },

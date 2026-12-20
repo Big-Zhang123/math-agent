@@ -80,7 +80,7 @@ export const P1_OCR_PROMPT = `你现在只做「抄录 + 清晰度评估 + 学�
    - 只写图例/题干确实给出的信息；没有的字段省略或写 []；图例上有几条射线、几个共线点就列全，不要漏。layout 的字母必须与 points 里的点名一致。
 9. 只输出 JSON。`;
 
-export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: boolean, seedHint?: string): string {
+export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: boolean, seedHint?: string, subQuestions?: Array<{ label?: string; text: string }>): string {
   const sysRules: Record<SystemKind, string> = {
     angle: `本系统是角度系统。可用 @fig 图形指令；图形元素 id 由原图与模板决定（点 pt_X、射线 ray_OA、线段 seg_AB、角弧 arc_AOB、角平分线 bisector_OM、标签 label_*）。有原图时只能用 figureSpec 里已有的点/线/弧/角；不要发明原图没有的线或另一种位置的图。`,
     segment: `本系统是线段系统。可用 @fig 图形指令；元素 id：点 pt_X、线段 seg_AB、等长刻度、点徽标。有原图时只能用 figureSpec 里已有的元素。`,
@@ -90,6 +90,7 @@ export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: b
 ${sysRules[system]}
 ${knowledgeBlock(allowed)}
 ${hasFigure ? '本题有原图（图例）：只能按图例构型，不得另画其他位置的图；图中坐标已按图例构型由程序重新算准。' : '本题无原图：若存在不同构型/分类讨论，请在适用解法中分情况处理。'}
+${(subQuestions && subQuestions.length > 1) ? `【本题有 ${subQuestions.length} 个小问，必须全部作答】\n${subQuestions.map((q, i) => `${q.label || `(${i + 1})`} ${q.text}`).join('\n')}\n要求：按小问顺序逐个解答（可写在同一解法的连续步骤里，也可每个小问一个解法并用 case=第(1)问 / 第(2)①问 标明）；每个小问都要有明确结论，@meta answer 要写全所有小问的答案；**绝不能只答第一问就结束**。\n` : ''}
 
 【MathScript-MD 语法（每个解法一份完整脚本）】
 # 解法一 · 方法名

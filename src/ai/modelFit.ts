@@ -52,8 +52,10 @@ export function recommendModels(ids: string[]): { vision: string; reasoning: str
   const fits = ids.map(classifyModel);
   const both = fits.filter(f => f.kind === 'both').map(f => f.id);
   const text = fits.filter(f => f.kind === 'text').map(f => f.id);
-  const prefer = /(chat|reason|thinking|pro\b|max\b|plus\b|sonnet|opus|gpt|glm-4|qwen-(max|plus|turbo)|deepseek|flash|turbo)/i;
+  const prefer = /(chat|reason|thinking|pro\b|max\b|plus\b|sonnet|opus|gpt|glm-4|qwen-(max|plus|turbo)|qwen\d|deepseek|flash|turbo)/i;
   const vision = both[0] ?? '';
-  const reasoning = text.find(m => prefer.test(m)) ?? text[0] ?? both[0] ?? '';
+  // 文字模型里有明显偏“对话/推理”的优先（排除 coder/embedding 这类专用模型）；否则（如只有 coder）优先复用视觉对话模型
+  const goodText = text.filter(m => !/(coder|code|embed)/i.test(m));
+  const reasoning = goodText.find(m => prefer.test(m)) ?? both[0] ?? goodText[0] ?? text[0] ?? '';
   return { vision, reasoning };
 }

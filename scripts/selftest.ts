@@ -8,6 +8,7 @@ import { evalFormula, evalMotion, motionEnv, motionTrail, validateMotion } from 
 import { angleBisectorPoint, lineThroughIntersection, clipRayToBox, angleBisectorDir, midpoint } from '../src/render/geometry';
 import { allowedKnowledge, getGradeInfo, shiftDate } from '../src/time';
 import { gate, analyzeText, buildProblem } from '../src/ai/pipeline';
+import { solvePrompt } from '../src/ai/prompts';
 import { classifyModel, buildModelReport, recommendModels } from '../src/ai/modelFit';
 import { chat, preloadModel, ollamaRoot, listModels } from '../src/ai/client';
 import { isDesktopOS } from '../src/platform';
@@ -391,7 +392,7 @@ console.log('\n[11] 本机 Ollama（桌面系统显示 / 自动连接 / 预载 G
 {
   const presets = PROVIDERS as unknown as ProviderDef[];
   const ollama = presets.find(p => p.id === 'ollama')!;
-  check('Ollama 预设：本机地址 127.0.0.1:11434/v1、noKey、仅桌面显示、调用前预载 GPU', !!ollama && ollama.baseUrl === 'http://127.0.0.1:11434/v1' && ollama.noKey === true && ollama.desktopOnly === true && ollama.autoPreload === true && ollama.keepAlive === '10m' && ollama.protocol === 'openai', JSON.stringify(ollama));
+  check('Ollama 预设：本机 11434 地址、noKey、仅桌面、预载 GPU、原生 /api/chat（num_ctx=32768、think=false）', !!ollama && ollama.baseUrl === 'http://127.0.0.1:11434/v1' && ollama.noKey === true && ollama.desktopOnly === true && ollama.autoPreload === true && ollama.keepAlive === '10m' && ollama.protocol === 'openai' && ollama.nativeApi === 'ollama' && ollama.ollamaContext === 32768 && ollama.ollamaThink === false, JSON.stringify(ollama));
   check('Ollama 不在免费额度随缘池里', !JSON.parse(readFileSync(resolve(root, 'src/data/providers.json'), 'utf8')).freeQuota.pool.includes('ollama'));
   check('Ollama 根地址解析：去掉 /v1 保留其他路径', ollamaRoot('http://127.0.0.1:11434/v1') === 'http://127.0.0.1:11434' && ollamaRoot('http://localhost:11434/') === 'http://localhost:11434' && ollamaRoot('http://host:11434/ollama/v1') === 'http://host:11434/ollama');
   // 平台判断：只有 Windows / Linux / macOS 显示
@@ -421,20 +422,35 @@ console.log('\n[11] 本机 Ollama（桌面系统显示 / 自动连接 / 预载 G
     globalThis.fetch = (async (url: string, init: any) => {
       calls.push({ url, init });
       if (url.endsWith('/api/generate')) return new Response(JSON.stringify({ model: 'qwen3-vl:8b', response: '', done: true, done_reason: 'load' }), { status: 200 });
+      if (url.endsWith('/api/chat')) return new Response(JSON.stringify({ model: 'qwen3-vl:8b', message: { role: 'assistant', content: '正常', thinking: '' }, done: true, done_reason: 'stop', prompt_eval_count: 10, eval_count: 2 }), { status: 200 });
       if (url.endsWith('/models')) return new Response(JSON.stringify({ object: 'list', data: [{ id: 'qwen3-vl:8b' }, { id: 'qwen3:8b' }, { id: 'nomic-embed-text' }] }), { status: 200 });
       return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '正常' }, finish_reason: 'stop' }] }), { status: 200 });
     }) as never;
     const pre = await preloadModel({ provider: ollama, apiKey: 'ollama', model: 'qwen3-vl:8b' });
     const gen = calls.find(c => c.url === 'http://127.0.0.1:11434/api/generate');
     const genBody = gen ? JSON.parse(gen.init.body) : {};
-    check('预载到 GPU：POST /api/generate {model, keep_alive:"10m"}，不带 prompt', pre.ok && !!gen && genBody.model === 'qwen3-vl:8b' && genBody.keep_alive === '10m' && !('prompt' in genBody), JSON.stringify(genBody));
+    check('预载到 GPU：POST /api/generate {model, keep_alive:"10m", options:{num_ctx:32768}}，不带 prompt', pre.ok && !!gen && genBody.model === 'qwen3-vl:8b' && genBody.keep_alive === '10m' && genBody.options?.num_ctx === 32768 && !('prompt' in genBody), JSON.stringify(genBody));
     calls.length = 0;
     const lm = await listModels(ollama, '', 'http://127.0.0.1:11434/v1');
     check('自动连接本机：GET /v1/models 无需 Key，返回模型列表', lm.ok && lm.models.includes('qwen3-vl:8b') && calls[0]?.url === 'http://127.0.0.1:11434/v1/models' && !('Authorization' in (calls[0]?.init.headers ?? {})), JSON.stringify(lm.models));
     calls.length = 0;
     const cr = await chat({ provider: ollama, apiKey: '', model: 'qwen3-vl:8b', messages: [{ role: 'user', content: 'hi' }], maxTokens: 128 });
     const cb = JSON.parse(calls[0].init.body);
-    check('Ollama 对话请求：走 /v1/chat/completions、不带 Authorization、保留 temperature 与 max_tokens', cr.ok && calls[0].url === 'http://127.0.0.1:11434/v1/chat/completions' && !('Authorization' in calls[0].init.headers) && cb.temperature === 0.2 && cb.max_tokens === 128 && !('thinking' in cb), JSON.stringify({ headers: calls[0].init.headers, body: cb }).slice(0, 240));
+    check('Ollama 对话请求：走原生 /api/chat（num_ctx=32768、think=false、num_predict=128、temperature=0.2，不带 Authorization）', cr.ok && calls[0].url === 'http://127.0.0.1:11434/api/chat' && !('Authorization' in calls[0].init.headers) && cb.stream === false && cb.think === false && cb.options?.num_ctx === 32768 && cb.options?.num_predict === 128 && cb.options?.temperature === 0.2 && cb.messages?.[0]?.content === 'hi', JSON.stringify({ headers: calls[0].init.headers, body: cb }).slice(0, 300));
+    calls.length = 0;
+    const crImg = await chat({ provider: ollama, apiKey: '', model: 'qwen3-vl:8b', messages: [{ role: 'user', content: [{ type: 'text', text: '看图' }, { type: 'image', dataUrl: 'data:image/jpeg;base64,QUJD' }] }], maxTokens: 64 });
+    const cbImg = JSON.parse(calls[0].init.body);
+    check('Ollama 识图请求：图片转成 messages[].images base64（Ollama 原生格式）', crImg.ok && calls[0].url === 'http://127.0.0.1:11434/api/chat' && cbImg.messages?.[0]?.images?.[0] === 'QUJD' && cbImg.messages?.[0]?.content === '看图', JSON.stringify(cbImg).slice(0, 240));
+    // 原生 /api/chat 返回格式（message.content / thinking / done_reason）能正确解析
+    globalThis.fetch = (async (url: string, init: any) => { calls.push({ url, init }); return new Response(JSON.stringify({ model: 'qwen3-vl:8b', message: { role: 'assistant', content: '正常', thinking: '嗯' }, done: true, done_reason: 'stop', prompt_eval_count: 12, eval_count: 3 }), { status: 200 }); }) as never;
+    const crNative = await chat({ provider: ollama, apiKey: '', model: 'qwen3-vl:8b', messages: [{ role: 'user', content: 'hi' }], maxTokens: 64 });
+    check('解析 Ollama 原生响应：message.content → 文本，usage 取 prompt_eval_count/eval_count', crNative.ok && crNative.text === '正常' && crNative.usage?.input === 12 && crNative.usage?.output === 3, JSON.stringify(crNative));
+    globalThis.fetch = (async (url: string, init: any) => {
+      calls.push({ url, init });
+      if (url.endsWith('/api/generate')) return new Response(JSON.stringify({ model: 'qwen3-vl:8b', response: '', done: true, done_reason: 'load' }), { status: 200 });
+      if (url.endsWith('/models')) return new Response(JSON.stringify({ object: 'list', data: [{ id: 'qwen3-vl:8b' }, { id: 'qwen3:8b' }, { id: 'nomic-embed-text' }] }), { status: 200 });
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '正常' }, finish_reason: 'stop' }] }), { status: 200 });
+    }) as never;
     // 连不上本机：给 Ollama 专用提示
     globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as never;
     const cm = await listModels(ollama, '', 'http://127.0.0.1:11434/v1');
@@ -509,6 +525,30 @@ console.log('\n[12] 图例构型重绘（不直接粘贴照片估读坐标；按
   const pp: Record<string, { x: number; y: number }> = {};
   for (const p of probLay.figureSpec.points) pp[p.id] = { x: p.x * 1000, y: p.y * 760 };
   check('buildProblem 自动按图例构型重绘：problem.figureSpec 的 ∠AOB=90°、∠AOC=30°', Math.abs(angleDeg(pp.A, pp.O, pp.B) - 90) < 0.5 && Math.abs(angleDeg(pp.A, pp.O, pp.C) - 30) < 0.5 && probLay.system === 'angle');
+  // 识图漏写射线端点（只给顶点 O + 三条射线 OA/OC/OB + 图例顺序）：按图例顺序补全 A/B/C，三条射线正常渲染
+  const sparseSpec = { points: [P('O', 0.3, 0.7)], elements: [R('O', 'A'), R('O', 'C'), R('O', 'B')], texts: ['A', 'B', 'C'], layout: { rayOrders: [{ at: 'O', rays: ['A', 'C', 'B'] }] } };
+  const sparseRe = relayoutFigureSpec(sparseSpec)!;
+  const sparseScene = sceneFromSpec(sparseRe);
+  check('识图漏写射线端点时按图例顺序补全：补齐 A/C/B 三个点，三条射线都能渲染，且 C 在 A、B 之间', sparseScene.points.length === 4 && sparseScene.rays.length === 3 && sparseScene.rays.every(r => r.b && isFinite(r.b.x)) && angleDeg(sparseScene.pos.A, sparseScene.pos.O, sparseScene.pos.C) < angleDeg(sparseScene.pos.A, sparseScene.pos.O, sparseScene.pos.B), JSON.stringify({ pts: sparseScene.points.map(p => p.name), rays: sparseScene.rays.map(r => r.id) }));
+  // 多小问提示：要求全部小问都作答并写进 answer
+  const spMulti = solvePrompt('angle', allowedKnowledge('2026-12-20', 2020), true, undefined, [{ label: '(1)', text: '第一问' }, { label: '(2)①', text: '第二问' }]);
+  check('多小问：solvePrompt 列出所有小问并要求全部作答、answer 写全、不能只答第一问', spMulti.includes('必须全部作答') && spMulti.includes('(1) 第一问') && spMulti.includes('(2)① 第二问') && spMulti.includes('绝不能只答第一问') && spMulti.includes('@meta answer 要写全所有小问的答案'));
+  // 图例顺序里有 C，但识图只列了 ray OA：按 rayOrders 补出 ray OC、ray OB
+  const sparse2 = { points: [P('O', 0.3, 0.7)], elements: [R('O', 'A')], layout: { rayOrders: [{ at: 'O', rays: ['A', 'C', 'B'] }] } };
+  const sc2 = sceneFromSpec(relayoutFigureSpec(sparse2));
+  check('图例顺序补全缺失射线：只给了 ray_OA，重绘后 OA/OC/OB 三条射线都在', sc2.rays.length === 3 && ['ray_OA', 'ray_OC', 'ray_OB'].every(id => sc2.rays.some(r => r.id === id)), JSON.stringify(sc2.rays.map(r => r.id)));
+  // @check 容忍逗号分隔的 let 子句（let AOB=90, AOC=30）
+  const commaMd = `# 解法一 · 测试\n@meta group=测试 ease=1 answer="60°"\n## 步骤\n### S1 :conclude\n∵ C1\n@focus cond=C1\n∴ ∠BOC = 60°\n@check K1 | let AOB=90, AOC=30; expect AOB-AOC=60\n`;
+  const commaChk = runChecks(parseScript(commaMd));
+  check('@check 容忍 let AOB=90, AOC=30 逗号写法并复算通过', commaChk.length === 1 && commaChk[0].ok, JSON.stringify(commaChk));
+  const expectDefMd = `# 解法一 · 测试\n@meta group=测试 ease=1 answer="60°"\n## 步骤\n### S1 :conclude\n∵ C1\n@focus cond=C1\n∴ ∠BOC = 60°\n@check K1 | let AOB=90; AOC=30; expect BOC=AOB-AOC\n`;
+  const expectDefChk = runChecks(parseScript(expectDefMd));
+  check('@check 容忍 expect BOC=AOB-AOC 写法（结论变量 = 算式）并复算通过', expectDefChk.length === 1 && expectDefChk[0].ok && expectDefChk[0].detail.includes('BOC=60'), JSON.stringify(expectDefChk));
+  const expectBadMd = `# 解法一 · 测试\n@meta group=测试 ease=1 answer="60°"\n## 步骤\n### S1 :conclude\n∵ C1\n@focus cond=C1\n∴ ∠BOC = 60°\n@check K1 | let AOB=90; AOC=30; expect BOC=60\n`;
+  const expectBadChk = runChecks(parseScript(expectBadMd));
+  check('@check 的 expect 左边是未赋值变量且右边只是数字时仍报错（不会把 60 直接当成 BOC）', expectBadChk.length === 1 && !expectBadChk[0].ok, JSON.stringify(expectBadChk));
+  const spOne = solvePrompt('angle', allowedKnowledge('2026-12-20', 2020), true, undefined, [{ label: '(1)', text: '唯一一问' }]);
+  check('单小问：不出现多小问强制提示', !spOne.includes('必须全部作答'));
 }
 
 console.log('\n[13] 图纸/题干证据联动：角与线段亮/暗两态、思路动画关联图纸与条件、图元公式');

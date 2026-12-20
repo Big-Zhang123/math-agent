@@ -263,8 +263,46 @@ export function relayoutFigureSpec(spec: FigureSpec | null | undefined): FigureS
   const pos: Record<string, { x: number; y: number }> = {};
   for (const p of printed) pos[p.id] = { x: p.x * W, y: p.y * H };
 
-  // 1) 角度构型：顶点处射线顺序 + 角度/比例/平分线/直角约束
+  // 0) 补全缺失的射线端点：识图模型有时只给顶点 O 和「OA、OC、OB 三条射线」+ 图例顺序，漏写 A/B/C 坐标；
+  //    按图例顺序把缺的端点补到顶点周围（只影响显示，不影响角度约束），避免图上只剩一个点。
   const layout = next.layout ?? {};
+  const synthRayPoints = (at: string, order: string[]) => {
+    const v = pos[at];
+    const rays = (order ?? []).filter((r, i, a) => r && r !== at && a.indexOf(r) === i);
+    if (!v || !rays.length) return;
+    const n = rays.length;
+    const span = n <= 1 ? 0 : 72, start = n <= 1 ? 45 : 12;
+    rays.forEach((r, i) => {
+      if (pos[r]) return;
+      const ang = (start + (n <= 1 ? 0 : span * i / (n - 1))) * DEG;
+      const rad = 300;
+      const p = { x: clamp(v.x + Math.cos(ang) * rad, 30, W - 30), y: clamp(v.y - Math.sin(ang) * rad, 30, H - 30) };
+      pos[r] = p;
+      next.points.push({ id: r, x: p.x / W, y: p.y / H, label: r, source: 'printed' });
+    });
+  };
+  for (const ro of layout.rayOrders ?? []) if (ro?.at && Array.isArray(ro.rays)) synthRayPoints(ro.at, ro.rays);
+  // 没有 rayOrders 的顶点：按元素里出现的射线经过点顺序补
+  const raysByAt: Record<string, string[]> = {};
+  for (const el of next.elements ?? []) {
+    if ((el.type === 'ray' || el.type === 'line') && el.from && el.through) (raysByAt[el.from] ??= []).push(el.through);
+  }
+  for (const [at, throughs] of Object.entries(raysByAt)) {
+    if ((layout.rayOrders ?? []).some(ro => ro.at === at)) continue;
+    synthRayPoints(at, throughs);
+  }
+  // 图例顺序里列出的射线如果缺了对应的 ray 元素，补上（否则画板不画这条射线、脚本引用 ray_OC 也会被校验器判为不存在）
+  for (const ro of layout.rayOrders ?? []) {
+    if (!ro?.at || !Array.isArray(ro.rays) || !pos[ro.at]) continue;
+    next.elements ??= [];
+    for (const r of ro.rays) {
+      if (!r || r === ro.at || !pos[r]) continue;
+      const exists = next.elements.some(el => (el.type === 'ray' || el.type === 'line') && el.from === ro.at && el.through === r);
+      if (!exists) next.elements.push({ type: 'ray', from: ro.at, through: r, source: 'printed' });
+    }
+  }
+
+  // 1) 角度构型：顶点处射线顺序 + 角度/比例/平分线/直角约束
   const orders = (layout.rayOrders && layout.rayOrders.length ? layout.rayOrders : inferRayOrders(next, pos));
   for (const rule of orders) {
     if (!rule || !rule.at || !Array.isArray(rule.rays)) continue;
