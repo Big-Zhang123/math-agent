@@ -1,6 +1,6 @@
 // 本地自测：不调用 AI、不需要浏览器。用 esbuild 打包后在 Node 运行：
 //   npx esbuild scripts/selftest.ts --bundle --platform=node --format=esm --outfile=.tmp/selftest.mjs && node .tmp/selftest.mjs
-import { DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM } from '../src/store';
+import { DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM, PROVIDERS } from '../src/store';
 import { parseScript } from '../src/script/md';
 import { verifyScript, runChecks, evalExpr } from '../src/script/verify';
 import { sceneIdsFor, sceneFromSpec, angleDeg } from '../src/render/scene';
@@ -10,6 +10,7 @@ import { allowedKnowledge, getGradeInfo, shiftDate } from '../src/time';
 import { gate, analyzeText, buildProblem } from '../src/ai/pipeline';
 import { classifyModel, buildModelReport, recommendModels } from '../src/ai/modelFit';
 import { chat } from '../src/ai/client';
+import type { ProviderDef } from '../src/contracts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -264,6 +265,59 @@ console.log('\n[9] AI 响应解析与空内容诊断（mock fetch）');
     globalThis.fetch = (async () => new Response('<html>oops</html>', { status: 200 })) as never;
     const r8 = await ask();
     check('非 JSON 响应：提示检查 Base URL', !r8.ok && r8.error?.code === 'PARSE' && r8.error.hint.includes('Base URL'), r8.error?.hint);
+  } finally {
+    globalThis.fetch = origFetch; console.warn = origWarn; console.info = origInfo;
+  }
+}
+
+console.log('\n[10] 思考档位：各厂商预设配置 + low/default 请求体合并');
+{
+  const presets = PROVIDERS as unknown as ProviderDef[];
+  const pref = (id: string) => presets.find(p => p.id === id)!;
+  const origFetch = globalThis.fetch; const origWarn = console.warn; const origInfo = console.info;
+  console.warn = () => {}; console.info = () => {};
+  let lastBody: any = null;
+  globalThis.fetch = (async (_u: string, init: any) => { lastBody = JSON.parse(init.body); return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }] }), { status: 200 }); }) as never;
+  const call = async (id: string, model: string, thinking: 'low' | 'default' | undefined) => {
+    lastBody = null;
+    const r = await chat({ provider: pref(id), apiKey: 'x', model, messages: [{ role: 'user', content: 'hi' }], maxTokens: 128, temperature: 0.1, thinking });
+    return { r, b: lastBody || {} };
+  };
+  try {
+    const has = (b: any, k: string) => Object.prototype.hasOwnProperty.call(b, k);
+    const seed = await call('seed', 'doubao-seed-2-1-pro', 'low');
+    check('豆包 Seed low：thinking.type=enabled + reasoning_effort=low，且不传 temperature', seed.r.ok && seed.b.thinking?.type === 'enabled' && seed.b.reasoning_effort === 'low' && !has(seed.b, 'temperature'), JSON.stringify(seed.b).slice(0, 160));
+    const seedDef = await call('seed', 'doubao-seed-2-1-pro', 'default');
+    check('豆包 Seed default：不传任何思考参数（default 档）', seedDef.r.ok && !has(seedDef.b, 'thinking') && !has(seedDef.b, 'reasoning_effort') && !has(seedDef.b, 'temperature'));
+    const glm = await call('glm', 'glm-5.3', 'low');
+    const deepseek = await call('deepseek', 'deepseek-flash', 'low');
+    check('智谱 GLM / DeepSeek low：thinking enabled + reasoning_effort=low', glm.b.thinking?.type === 'enabled' && glm.b.reasoning_effort === 'low' && deepseek.b.thinking?.type === 'enabled' && deepseek.b.reasoning_effort === 'low');
+    const qwen = await call('qwen', 'qwen4-max', 'low');
+    const qwenDef = await call('qwen', 'qwen4-max', 'default');
+    check('阿里千问 low：enable_thinking=true + thinking_budget=1024；default：两者都不传', qwen.b.enable_thinking === true && qwen.b.thinking_budget === 1024 && !has(qwenDef.b, 'enable_thinking') && !has(qwenDef.b, 'thinking_budget'));
+    const gem = await call('gemini', 'gemini-3-flash', 'low');
+    check('Gemini low：reasoning_effort=low', gem.b.reasoning_effort === 'low');
+    const k3 = await call('kimi', 'kimi-k3', 'low');
+    const k26 = await call('kimi', 'kimi-k2.6', 'low');
+    const k27 = await call('kimi', 'kimi-k2.7-code', 'low');
+    check('Kimi 模型特例：K3 用 reasoning_effort=low；K2.6 用 thinking.enabled（不带 reasoning_effort）；K2.7-code 不传思考参数', k3.b.reasoning_effort === 'low' && !has(k3.b, 'thinking') && k26.b.thinking?.type === 'enabled' && !has(k26.b, 'reasoning_effort') && !has(k27.b, 'thinking') && !has(k27.b, 'reasoning_effort'), JSON.stringify({ k3: k3.b, k26: k26.b, k27: k27.b }).slice(0, 260));
+    const mm = await call('minimax', 'MiniMax-M4', 'low');
+    check('MiniMax low：thinking.type=adaptive + reasoning_effort=low', mm.b.thinking?.type === 'adaptive' && mm.b.reasoning_effort === 'low');
+    const mimo = await call('mimo', 'mimo-v2.6-pro', 'low');
+    const hy = await call('hunyuan', 'hunyuan-hy3', 'low');
+    check('小米 MiMo / 腾讯混元 low：thinking.enabled + reasoning_effort=low', mimo.b.thinking?.type === 'enabled' && mimo.b.reasoning_effort === 'low' && hy.b.thinking?.type === 'enabled' && hy.b.reasoning_effort === 'low');
+    const grok = await call('xai', 'grok-4.7', 'low');
+    const grok3 = await call('xai', 'grok-3', 'low');
+    check('xAI Grok low：grok-4.7 用 reasoning_effort=low；grok-3 不传思考参数', grok.b.reasoning_effort === 'low' && !has(grok3.b, 'reasoning_effort') && !has(grok.b, 'temperature'));
+    const oai = await call('openai', 'gpt-5.2', 'low');
+    const oai4o = await call('openai', 'gpt-4o', 'low');
+    check('OpenAI low：gpt-5.2 用 reasoning_effort=low；gpt-4o 不传思考参数；思考模型不传 temperature', oai.b.reasoning_effort === 'low' && !has(oai4o.b, 'reasoning_effort') && !has(oai.b, 'temperature') && !has(oai4o.b, 'temperature'));
+    const claude = await call('anthropic', 'claude-sonnet-4-6', 'low');
+    const claude45 = await call('anthropic', 'claude-sonnet-4-5-20250929', 'low');
+    const claudeDef = await call('anthropic', 'claude-sonnet-4-6', 'default');
+    check('Anthropic low：新模型 thinking.adaptive + output_config.effort=low；4.5 用 thinking.enabled + budget_tokens=1024；default 不传', claude.b.thinking?.type === 'adaptive' && claude.b.output_config?.effort === 'low' && !has(claude.b, 'temperature') && claude45.b.thinking?.type === 'enabled' && claude45.b.thinking?.budget_tokens === 1024 && !has(claudeDef.b, 'thinking') && !has(claudeDef.b, 'output_config'), JSON.stringify(claude.b).slice(0, 180));
+    const custom = await call('custom', 'my-model', 'low');
+    check('自定义厂商：不注入任何思考参数，保留 temperature', custom.r.ok && !has(custom.b, 'thinking') && !has(custom.b, 'reasoning_effort') && custom.b.temperature === 0.1);
   } finally {
     globalThis.fetch = origFetch; console.warn = origWarn; console.info = origInfo;
   }

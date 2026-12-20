@@ -143,10 +143,28 @@ export interface MotionSpec {
 }
 
 // ---- AI provider ----
+export interface ProviderThinkingRule {
+  /** 匹配模型名的正则（不区分大小写），用于同一厂商不同代模型的思考参数差异 */
+  match: string;
+  /** 命中后「该开思考」时合并进请求体的字段（最低档思考）；{} 表示该模型不接受思考档位参数 */
+  low?: Record<string, unknown>;
+  /** 命中后「不该开思考」时合并进请求体的字段；省略则用厂商 default（通常为 {}，即不传思考参数） */
+  default?: Record<string, unknown>;
+}
+export interface ProviderThinking {
+  /** 该开思考（讲解/修复）时默认开最低档思考：按厂商文档合并进请求体的字段 */
+  low?: Record<string, unknown>;
+  /** 不该开思考（识图等）时用默认档位：通常为 {}（不传思考参数，沿用模型默认） */
+  default?: Record<string, unknown>;
+  /** 模型名特例（如 Kimi K2.6 与 K3 的思考参数不同） */
+  rules?: ProviderThinkingRule[];
+}
 export interface ProviderDef {
   id: string; displayName: string; protocol: 'openai' | 'anthropic';
   baseUrl: string; modelsEndpoint?: string; consoleUrl?: string;
   extraHeaders?: Record<string, string>;
+  /** 各厂商「思考档位」请求参数（写入 HTML 的首选配置）；有该字段的厂商默认不发送 temperature（不少思考模型固定/不支持 temperature） */
+  thinking?: ProviderThinking;
   models?: { vision?: string[]; reasoning?: string[] };
 }
 

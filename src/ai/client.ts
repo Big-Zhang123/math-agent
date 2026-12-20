@@ -1,4 +1,4 @@
-import type { ProviderDef } from '../contracts';
+import type { ProviderDef, ProviderThinkingRule } from '../contracts';
 
 export type ContentPart = { type: 'text'; text: string } | { type: 'image'; dataUrl: string };
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string | ContentPart[]; }
@@ -61,6 +61,24 @@ export interface ChatOpts {
   provider: ProviderDef; apiKey: string; baseUrl?: string; model: string;
   messages: ChatMessage[]; maxTokens?: number; temperature?: number;
   timeoutMs?: number; signal?: AbortSignal;
+  /** 思考档位：'low'=按厂商配置显式开最低档思考（讲解/修复用）；'default'=不传思考参数，沿用模型默认（识图/探测用）。缺省为 'default'。 */
+  thinking?: ThinkingLevel;
+}
+export type ThinkingLevel = 'low' | 'default';
+
+/** 按厂商配置 + 模型名特例，取出该档位要合并进请求体的字段。 */
+export function thinkingFields(provider: ProviderDef, model: string, level: ThinkingLevel): Record<string, unknown> {
+  const t = provider.thinking;
+  if (!t) return {};
+  let rule: ProviderThinkingRule | undefined;
+  for (const r of t.rules ?? []) {
+    try { if (new RegExp(r.match, 'i').test(model)) { rule = r; break; } } catch { /* 忽略坏正则 */ }
+  }
+  if (rule) {
+    if (level === 'low') return rule.low ?? t.low ?? {};
+    return rule.default ?? t.default ?? {};
+  }
+  return level === 'low' ? (t.low ?? {}) : (t.default ?? {});
 }
 
 function shortJson(v: unknown, max = 300): string {
@@ -70,20 +88,28 @@ function shortJson(v: unknown, max = 300): string {
 export async function chat(o: ChatOpts): Promise<ChatResult> {
   const base = (o.baseUrl || o.provider.baseUrl).replace(/\/+$/, '');
   const url = o.provider.protocol === 'anthropic' ? `${base}/messages` : `${base}/chat/completions`;
-  console.info('[math-agent] AI 请求', { provider: o.provider.id, model: o.model, url });
+  const thinkingLevel: ThinkingLevel = o.thinking ?? 'default';
+  const thinkFields = thinkingFields(o.provider, o.model, thinkingLevel);
+  // 预设厂商的思考模型很多固定/不支持 temperature（传入可能 400）；厂商配置了 thinking 时默认不发送 temperature
+  const omitTemp = !!o.provider.thinking;
+  console.info('[math-agent] AI 请求', { provider: o.provider.id, model: o.model, url, thinking: thinkingLevel, thinkFields });
   let body: Record<string, unknown>;
   if (o.provider.protocol === 'anthropic') {
     const sys = o.messages.filter(m => m.role === 'system').map(m => typeof m.content === 'string' ? m.content : '').join('\n\n');
     body = {
-      model: o.model, max_tokens: o.maxTokens ?? 4096, temperature: o.temperature ?? 0.2,
+      model: o.model, max_tokens: o.maxTokens ?? 4096,
+      ...(omitTemp ? {} : { temperature: o.temperature ?? 0.2 }),
       system: sys || undefined,
       messages: o.messages.filter(m => m.role !== 'system').map(m => ({ role: m.role, content: toAnthropicContent(m.content) })),
+      ...thinkFields,
     };
   } else {
     body = {
-      model: o.model, stream: false, temperature: o.temperature ?? 0.2,
+      model: o.model, stream: false,
+      ...(omitTemp ? {} : { temperature: o.temperature ?? 0.2 }),
       max_tokens: o.maxTokens ?? 4096,
       messages: o.messages.map(m => ({ role: m.role, content: toOpenAIContent(m.content) })),
+      ...thinkFields,
     };
   }
 
@@ -192,7 +218,7 @@ export async function listModels(provider: ProviderDef, apiKey: string, baseUrl?
 export async function probeText(provider: ProviderDef, apiKey: string, model: string, baseUrl?: string, timeoutMs = 15000): Promise<{ ok: true; ms: number } | { ok: false; error: AiError }> {
   const t0 = performance.now();
   const r = await chat({
-    provider, apiKey, baseUrl, model, timeoutMs, maxTokens: 8, messages: [
+    provider, apiKey, baseUrl, model, timeoutMs, maxTokens: 8, thinking: 'default', messages: [
       { role: 'system', content: '你是连通性测试助手。' },
       { role: 'user', content: '只回复两个字：正常' },
     ],

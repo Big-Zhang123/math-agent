@@ -1,7 +1,7 @@
 ﻿# 进度与续做指南（PROGRESS）
 
 > 最后更新：2026-12-20 ｜ 最初方案：`01-开发方案与可行性评估.md`（仅本地保留、不入库）｜ 交接文档：`HANDOVER.md`
-> 当前状态：**源码完成，单文件已构建并可互传；离线可验证的全部通过（自测 100/100、真实 Edge `file://` E2E 69/69）；唯一缺口是没有真实 API Key 时的真实模型调用链未实测。**
+> 当前状态：**源码完成，单文件已构建并可互传；离线可验证的全部通过（自测 112/112、真实 Edge `file://` E2E 69/69）；唯一缺口是没有真实 API Key 时的真实模型调用链未实测。**
 
 ---
 
@@ -9,7 +9,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `math-agent.html` | **发给同学/双击打开的就是它**（245,434 字节，约 240 kB；无任何 Key、无运行时 CDN） |
+| `math-agent.html` | **发给同学/双击打开的就是它**（246,990 字节，约 240 kB；无任何 Key、无运行时 CDN） |
 | `dist/index.html` | 同一内容的构建产物，由 `npm run build` 生成 |
 | `README.md` | 学生/家长使用说明 + 给开发者的目录与命令 |
 | `docs/providers-matrix.md` | 2026-12-20 开发机历史探测记录（不在界面显示、不用于限制随缘池或默认厂商） |
@@ -35,6 +35,7 @@
 - 首页极简（最新）：删除 hero 大标题/副标题、状态胶囊、示例区标题与说明段落、底部三条 note，以及顶栏品牌副标题；只保留：入口卡片（每张有标题 + ≤27 字说明：打开相机拍下题目 / 从相册里选一张题图 / 从文件夹里找题目照片 / 直接打字输入题目）、一行 ≤27 字拖拽提示「也可拖入图片，或按 Ctrl+V 粘贴」（手机不显示）、三个示例按钮（看示例题 / 看动态演示 / 看非数学题拦截）、未配置时的短提示「点这里选厂商并填自己的 Key」+「去选厂商」。`.home .capture-card small` 改为电脑/平板/手机都显示说明。首页现在没有任何与点击操作无关的文字。
 - 首页早期简化（已被上一条取代）：收成 780px 宽；hero 标题缩小；四个入口并成一排无边框的文字+图标格（手机 2×2）；示例区、提示文字改为细线分隔的轻量文字，不再是独立大卡片；状态胶囊去掉具体日期（只留「已学至 初一上」）。
 - **AI 响应解析与空内容诊断（`client.ts`）**：针对“识别失败：厂商返回了空内容”——`chat()` 先 `res.text()` 再 `JSON.parse`（非 JSON 时提示检查 Base URL 并 `console.warn` 响应片段）；HTTP 200 响应体带 `error` 也按厂商报错；兼容 `choices[0].text` / `output_text` / 数组 content / Anthropic thinking 长度；空内容时 `console.warn('[math-agent] 模型返回空内容', {provider, model, url, finishReason, usage, reasoningLen, messageKeys, responseKeys, choiceKeys, snippet})`，并按原因给出不同提示：只有 `reasoning_content`（思考模型/输出 token 用尽）、`finish_reason=length`、`content_filter/refusal`、无 `choices`（接口/模型不支持）、其他附带 finish_reason 与模型名；`console.info('[math-agent] AI 请求', {provider, model, url})` 与 HTTP 失败日志便于排查；`recognize` 的 `maxTokens` 4096→8192 并在 OCR 非 JSON 时打印响应片段；自测新增 `[9]` 8 项（总数 100）。
+- **思考档位（low / default）**：`ProviderDef.thinking`（`low/default/rules`）写入 `providers.json`；`chat({thinking})` 通过 `thinkingFields()` 合并字段，`solveProblem` 首轮与修复回灌传 `low`，`recognize`/`probeText` 传 `default`（不传思考字段，沿用厂商/模型默认）；预设厂商配置了 `thinking` 时请求体不发送 `temperature`；规则覆盖 Kimi K2.6/K2.7/K3、xAI Grok-3、OpenAI gpt-4o/4.1/4.5/o1-mini、Anthropic Claude 3 与 4.0–4.5（adaptive+effort 与 budget_tokens 两种写法）；请求日志新增 `thinking` 与 `thinkFields`；完整厂商参数表与文档来源见 `docs/thinking-config.md`；自测 `[10]` 12 项（总数 112）。
 - **界面大小调整**：`AppConfig.uiScale`（默认 1，范围 0.85–1.25，持久化在 `mathagent.cfg.v1`）。设置最上方新增「界面大小」四档（小 90% / 标准 100% / 大 110% / 特大 120%，`button[data-ui-scale]`，`.seg-ui` 窄屏自动换行）；`App` 用 `useEffect` 写 `document.documentElement.style.zoom` 与 `data-ui-scale`，整页（题目、图、推导、按钮、设置）一起缩放并立即生效；显示当前百分比。E2E 验证 120%→`zoom=1.2` 且无横向溢出、90%→`zoom=0.9`、恢复 100%→`zoom=1`，配置同步写入。
 - **三大类设备适配（手机 / 平板 / 电脑）**：`src/ui/App.tsx` 新增 `detectDevice/useDeviceKind`（`pointer: coarse` 或 `hover: none` 时短边 <600 → phone，否则 tablet；非触屏宽 ≤600 phone、≤1024 tablet、其余 desktop；监听 resize / orientationchange / media change，实时写 `html[data-device]` 与 `body[data-device]`）。`SolveView` 新增 `device`、纸面左右滑动翻页（单指、起点离屏幕边缘 >28px、|dx|>56 且 |dx|>1.5|dy|、忽略 input/button/a/.pager/.motion-bar 上的触摸）、提示文案按设备变化、平板两侧悬浮箭头 `.side-arrows`。`styles.css` 文末新增三端样式：手机（安全区、顶栏 52px、首页 3 入口 2 列大卡片、底部 52px 箭头+18px 圆点、全屏设置/历史、KeySheet 底部弹出、输入框 16px 防 iOS 缩放、≥44px 触控目标）；平板（首页 4 入口大卡片、题干 20px/推导 18px、图高 `min(460px,56vh)`、两侧 58px 悬浮箭头+底部只留圆点、`.solve` 左右留 62px 给箭头、540px 侧边设置抽屉、KeySheet 640px、3 列厂商卡片）；电脑（沿用 780px 纸面、底部按钮+键盘 ←/→、拖拽/Ctrl+V 提示）；保留旧 `@media` 规则但主样式由 `data-device` 驱动，手机横屏也能命中手机布局。
 - **工程数据/工程反馈默认全部隐藏，收进设置开关**：`AppConfig.engineering`（默认 `false`）持久化在 `mathagent.cfg.v1`。默认解题页**不渲染** `.check-line`（复算通过）、`.eng-block`（Markdown 原文）、`.sys-notes`（知识点/已学范围）、`.paper-note`（校验状态）——只剩题目、图、推导、翻页、导出/换题。设置里新增「工程数据（默认隐藏）」勾选框（`input[data-eng]`）：打开后每题显示 `.sys-notes`（今天、学段、已学范围条数、knowledge id + 名称）、每步显示 `@check` 算式 / `lhs=… rhs=…` 结果、`Markdown 原文 · Sx`（`.eng-pre`，来自 `Step.raw`）以及底部 `paper-note`（工程模式 · 日期 · 已学条数 · 校验通过/未通过 · @check 数与提示数）；关闭后立刻恢复干净。`src/script/md.ts` 解析时把每步原文（从 `### S#` 到下一步/下一个 `##` 之前）写入 `Step.raw`。
@@ -59,18 +60,18 @@
 ### 1. 类型检查、构建、打包
 
 - `npm run typecheck`：通过（`tsc --noEmit`，无输出）。
-- `npm run build`：成功，`dist/index.html` **245.43 kB / gzip 82.49 kB**。
-- `npm run pack`：生成 `math-agent.html`（245,434 字节）。
+- `npm run build`：成功，`dist/index.html` **246.99 kB / gzip 82.92 kB**。
+- `npm run pack`：生成 `math-agent.html`（246,990 字节）。
 - 产物中不含形如 `sk-…` / `AIza…` 的 Key（正则扫描 0 命中）。
 
 ### 2. 本地自测 `npm test`（= `esbuild scripts/selftest.ts` + `node .tmp/selftest.mjs`）
 
 ```text
 gate-set: 65/65 一致；数学误杀 0；非数学误放行 0
-结果：100 通过，0 失败
+结果：112 通过，0 失败
 ```
 
-覆盖：学制/日期/知识开放、MathScript-MD 解析、**每步 Markdown 原文保留（`Step.raw` 从 `### S#` 开始、不串步、含 `@check`/`@fig`）**、校验器全部错误码与负例、`@check` 求值、数值结论强制复算、闸门 65 条测试集（数学 25 / 非数学 30 / 边界 10；误放行 0、误杀 0）、OCR→Problem 构建、**拉取模型后的分类 `[7]`（识图+推理 / 仅文字推理 / 不支持 的计数、自动推荐、边界命名、空列表）**、**`[8]` 渲染几何精度 + 动态公式**（示例图 OM/ON 严格平分误差 <1e-3°；角平分线方向=单位方向之和；3-4-5 仍 45°；中点/交点解析精确；射线裁剪到 x=990；`cos/sin` 角度制、优先级、幂右结合、未知变量报错；动态示例解析/校验；`t=8` 时 C=(581.03,287.88)、线段端点同步、∠AOC=48.0°；`t=5/12` 得 30°/72°；轨迹 25 点；未知变量 `E_MOTION_BAD`；数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`；缺 `@time` 报错）、**`[9]` AI 响应解析与空内容诊断（mock fetch 8 项）**（正常 content；空 content 提示含 finish_reason 与模型名；只有 reasoning_content+length → 思考模型/输出用完；content_filter → 安全审核；HTTP 200 响应体带 error → 厂商报错；`choices[0].text` 旧格式；无 choices → 核对模型/Base URL；非 JSON → 检查 Base URL）。
+覆盖：学制/日期/知识开放、MathScript-MD 解析、**每步 Markdown 原文保留（`Step.raw` 从 `### S#` 开始、不串步、含 `@check`/`@fig`）**、校验器全部错误码与负例、`@check` 求值、数值结论强制复算、闸门 65 条测试集（数学 25 / 非数学 30 / 边界 10；误放行 0、误杀 0）、OCR→Problem 构建、**拉取模型后的分类 `[7]`（识图+推理 / 仅文字推理 / 不支持 的计数、自动推荐、边界命名、空列表）**、**`[8]` 渲染几何精度 + 动态公式**（示例图 OM/ON 严格平分误差 <1e-3°；角平分线方向=单位方向之和；3-4-5 仍 45°；中点/交点解析精确；射线裁剪到 x=990；`cos/sin` 角度制、优先级、幂右结合、未知变量报错；动态示例解析/校验；`t=8` 时 C=(581.03,287.88)、线段端点同步、∠AOC=48.0°；`t=5/12` 得 30°/72°；轨迹 25 点；未知变量 `E_MOTION_BAD`；数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`；缺 `@time` 报错）、**`[9]` AI 响应解析与空内容诊断（mock fetch 8 项：正常 content；空 content 提示含 finish_reason 与模型名；只有 reasoning_content+length → 思考模型/输出用完；content_filter → 安全审核；HTTP 200 响应体带 error → 厂商报错；`choices[0].text` 旧格式；无 choices → 核对模型/Base URL；非 JSON → 检查 Base URL）**、**`[10]` 思考档位（mock fetch 12 项：各厂商 low/default、Kimi/OpenAI/xAI/Anthropic 模型特例、不传 temperature、自定义厂商不注入）**。
 
 ### 3. 真实浏览器端到端 `npm run e2e`（`scripts/e2e-edge.mjs`）
 

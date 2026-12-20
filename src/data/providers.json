@@ -11,60 +11,110 @@
       "id": "seed", "displayName": "豆包 / Seed（火山方舟）", "protocol": "openai",
       "baseUrl": "https://ark.cn-beijing.volces.com/api/v3", "modelsEndpoint": "/models",
       "consoleUrl": "https://console.volcengine.com/ark",
+      "thinking": {
+        "low": { "thinking": { "type": "enabled" }, "reasoning_effort": "low" },
+        "default": {}
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "deepseek", "displayName": "DeepSeek", "protocol": "openai",
       "baseUrl": "https://api.deepseek.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://platform.deepseek.com/",
+      "thinking": {
+        "low": { "thinking": { "type": "enabled" }, "reasoning_effort": "low" },
+        "default": {}
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "glm", "displayName": "智谱 GLM", "protocol": "openai",
       "baseUrl": "https://open.bigmodel.cn/api/paas/v4", "modelsEndpoint": "/models",
       "consoleUrl": "https://open.bigmodel.cn/",
+      "thinking": {
+        "low": { "thinking": { "type": "enabled" }, "reasoning_effort": "low" },
+        "default": {}
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "qwen", "displayName": "阿里千问（百炼）", "protocol": "openai",
       "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://bailian.console.aliyun.com/",
+      "thinking": {
+        "low": { "enable_thinking": true, "thinking_budget": 1024 },
+        "default": {}
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "gemini", "displayName": "Google Gemini", "protocol": "openai",
       "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/", "modelsEndpoint": "/models",
       "consoleUrl": "https://aistudio.google.com/apikey",
+      "thinking": {
+        "low": { "reasoning_effort": "low" },
+        "default": {}
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "kimi", "displayName": "Kimi（月之暗面）", "protocol": "openai",
       "baseUrl": "https://api.moonshot.cn/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://platform.moonshot.cn/",
+      "thinking": {
+        "low": { "reasoning_effort": "low" },
+        "default": {},
+        "rules": [
+          { "match": "^kimi-k2\\.7", "low": {} },
+          { "match": "^kimi-k2(\\b|[.])", "low": { "thinking": { "type": "enabled" } } }
+        ]
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "minimax", "displayName": "MiniMax", "protocol": "openai",
       "baseUrl": "https://api.minimaxi.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://platform.minimaxi.com/",
+      "thinking": {
+        "low": { "thinking": { "type": "adaptive" }, "reasoning_effort": "low" },
+        "default": {}
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "mimo", "displayName": "小米 MiMo", "protocol": "openai",
       "baseUrl": "https://api.xiaomimimo.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "",
+      "thinking": {
+        "low": { "thinking": { "type": "enabled" }, "reasoning_effort": "low" },
+        "default": {}
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "xai", "displayName": "xAI Grok", "protocol": "openai",
       "baseUrl": "https://api.x.ai/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://console.x.ai/",
+      "thinking": {
+        "low": { "reasoning_effort": "low" },
+        "default": {},
+        "rules": [
+          { "match": "^grok-(3|2)", "low": {} }
+        ]
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "openai", "displayName": "OpenAI（ChatGPT）", "protocol": "openai",
       "baseUrl": "https://api.openai.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://platform.openai.com/",
+      "thinking": {
+        "low": { "reasoning_effort": "low" },
+        "default": {},
+        "rules": [
+          { "match": "^(gpt-4o|gpt-4\\.1|gpt-4\\.5|chatgpt-4o|o1-mini)", "low": {} }
+        ]
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
@@ -72,12 +122,23 @@
       "baseUrl": "https://api.anthropic.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://console.anthropic.com/",
       "extraHeaders": { "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+      "thinking": {
+        "low": { "thinking": { "type": "adaptive" }, "output_config": { "effort": "low" } },
+        "default": {},
+        "rules": [
+          { "match": "^claude-(3|.*4-[0-5])", "low": { "thinking": { "type": "enabled", "budget_tokens": 1024 } } }
+        ]
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {
       "id": "hunyuan", "displayName": "腾讯混元", "protocol": "openai",
       "baseUrl": "https://api.hunyuan.cloud.tencent.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://console.cloud.tencent.com/hunyuan",
+      "thinking": {
+        "low": { "thinking": { "type": "enabled" }, "reasoning_effort": "low" },
+        "default": {}
+      },
       "models": { "vision": [], "reasoning": [] }
     },
     {

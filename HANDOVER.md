@@ -1,7 +1,7 @@
 ﻿# 数学解题 Agent · 交接文档（HANDOVER）
 
 > 交接日期：2026-12-20 ｜ 最初方案：`01-开发方案与可行性评估.md`（v2.3，仅本地保留、不入库）
-> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 100/100、真实 Edge `file://` E2E 69/69）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
+> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 112/112、真实 Edge `file://` E2E 69/69）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
 
 ---
 
@@ -17,9 +17,9 @@
 
 **关键数字（2026-12-20 最后一次构建）**
 
-- `math-agent.html`：245,434 字节；`dist/index.html`：245.43 kB（gzip 82.49 kB），两者哈希一致。
+- `math-agent.html`：246,990 字节；`dist/index.html`：246.99 kB（gzip 82.92 kB），两者哈希一致。
 - `npm run typecheck`：通过。
-- `npm test`：**100 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
+- `npm test`：**112 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
 - `npm run e2e`（真实 Edge headless + CDP，`file://`）：**69 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
 - 产物正则扫描 `sk-…` / `AIza…`：0 命中；仓库与 HTML 中没有任何 API Key。
 
@@ -36,10 +36,11 @@
 ├─ README.md                        # 面向学生/家长的使用说明 + 开发者命令/目录
 ├─ PROGRESS.md                      # 更细的进度/验证记录/已知限制/续做顺序（与本文件互补）
 ├─ docs/providers-matrix.md         # 2026-12-20 开发机历史探测记录（界面不显示、不用于限制厂商）
+├─ docs/thinking-config.md          # 思考档位（low/default）各厂商参数表、模型特例、文档来源
 ├─ package.json / package-lock.json # 脚本：dev / build / preview / typecheck / test / pack / e2e
 ├─ index.html / vite.config.ts / tsconfig.json
 ├─ scripts/
-│  ├─ selftest.ts                   # Node 本地自测（100 项；esbuild 打包后跑）
+│  ├─ selftest.ts                   # Node 本地自测（112 项；esbuild 打包后跑）
 │  ├─ e2e-edge.mjs                  # 真实 Edge headless + CDP 端到端冒烟（69 项，自行启动/关闭浏览器）
 │  ├─ e2e-seed.ts                   # E2E 用的历史记录种子生成
 │  └─ pack.mjs                      # dist/index.html → math-agent.html
@@ -99,7 +100,7 @@
     - 分类是 `modelFit.ts` 的名称启发式，界面已注明以厂商文档和「测试连接」为准。
   - `KeySheet`（随缘模式点到没 Key 的厂商时弹出）与设置面板共用同一套拉取诊断。
 - 随缘模式：`freeQuota.pool = ["seed","glm","qwen","gemini"]`，洗牌、有 Key 才 probe（1.5s）、失败换下一家并缓存 24h、`lastGoodProvider` 优先；**无 Key 不发任何请求**。
-- 设置里仍保留：**界面大小**（`AppConfig.uiScale`，小 90% / 标准 100% / 大 110% / 特大 120%，默认 1；`App` 用 `document.documentElement.style.zoom` 整体缩放并写 `data-ui-scale`，立即生效并存入 `mathagent.cfg.v1`；设置里 `.seg-ui` 选项在窄屏自动换行）、运行模式、厂商/Key/Base URL/模型、仅本次会话保存、**工程数据开关（默认关）**、学习进度与日期（入学年份 + 开发者模拟日期）、本机用量、清除本机数据、重新看向导。
+- 设置里仍保留：**界面大小**（`AppConfig.uiScale`，小 90% / 标准 100% / 大 110% / 特大 120%，默认 1；`App` 用 `document.documentElement.style.zoom` 整体缩放并写 `data-ui-scale`，立即生效并存入 `mathagent.cfg.v1`；设置里 `.seg-ui` 选项在窄屏自动换行）、**思考档位**（`chat({thinking})`：`solveProblem` 首轮与修复回灌 `low`；`recognize`、`probeText` `default`；合并 `providers.json` 的 `thinking.low/default/rules`，预设厂商不发送 `temperature`；`docs/thinking-config.md`）、运行模式、厂商/Key/Base URL/模型、仅本次会话保存、**工程数据开关（默认关）**、学习进度与日期（入学年份 + 开发者模拟日期）、本机用量、清除本机数据、重新看向导。
 
 ### 3.3 输入、闸门、重拍、净化
 
@@ -177,7 +178,7 @@
 
 ### 4.1 已验证（离线可复现）
 
-- **自测 100 项**：知识日期/学制、示例脚本解析与校验、每步 Markdown 原文保留、表达式求值、校验器负例全部错误码、闸门逻辑、65 条闸门测试集、OCR→Problem、模型分类/推荐（含 `deepseek-v3` 纯文字、`qwen-vl-ocr` 识图、`gpt-4o-realtime-preview` 不支持、空列表等）；**`[8]` 几何精度与动态公式**：示例图 OM/ON 严格平分（误差 <1e-3°）、角平分线方向=单位方向之和且不受边长影响、中点/两直线交点解析精确、射线裁剪到边界、公式求值（角度制三角/优先级/幂右结合/未知量报错）、动态示例解析/校验、`t=8` 时 C=(581.03,287.88)、线段 OC 端点同步、∠AOC=48.0°、`t=5/12` 得 30°/72°、轨迹采样 25 点、未知变量 `E_MOTION_BAD`、数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`、缺 `@time` 报错；**`[9]` AI 响应解析与空内容诊断（mock fetch 8 项）**：正常 content、空 content 含 finish_reason/模型名、只有 reasoning_content 且 length → 思考模型提示、content_filter → 安全审核、HTTP 200 响应体带 error → 厂商报错、`choices[0].text` 旧格式、无 choices → 核对模型/Base URL、非 JSON → 检查 Base URL。
+- **自测 112 项**：知识日期/学制、示例脚本解析与校验、每步 Markdown 原文保留、表达式求值、校验器负例全部错误码、闸门逻辑、65 条闸门测试集、OCR→Problem、模型分类/推荐（含 `deepseek-v3` 纯文字、`qwen-vl-ocr` 识图、`gpt-4o-realtime-preview` 不支持、空列表等）；**`[8]` 几何精度与动态公式**：示例图 OM/ON 严格平分（误差 <1e-3°）、角平分线方向=单位方向之和且不受边长影响、中点/两直线交点解析精确、射线裁剪到边界、公式求值（角度制三角/优先级/幂右结合/未知量报错）、动态示例解析/校验、`t=8` 时 C=(581.03,287.88)、线段 OC 端点同步、∠AOC=48.0°、`t=5/12` 得 30°/72°、轨迹采样 25 点、未知变量 `E_MOTION_BAD`、数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`、缺 `@time` 报错；**`[9]` AI 响应解析与空内容诊断（mock fetch 8 项）**：正常 content、空 content 含 finish_reason/模型名、只有 reasoning_content 且 length → 思考模型提示、content_filter → 安全审核、HTTP 200 响应体带 error → 厂商报错、`choices[0].text` 旧格式、无 choices → 核对模型/Base URL、非 JSON → 检查 Base URL。
 - **真实 Edge E2E 69 项**（`scripts/e2e-edge.mjs`，headless + CDP，`file://` 打开 `dist/index.html`，使用临时 profile）：
   - **首页极简**：电脑 1280×900 下无 `.hero/.pill-row/.notes/.demo-card b/.demo-card p`，4 张入口卡片各带说明且最长 10 字、拖拽提示 19 字（均 ≤27）；手机首页无拖拽提示、卡片说明可见。
   - **三大类设备适配**：手机 390×844（`data-device=phone`；首页 3 入口、2 列大卡片；解题页 52px 底部箭头、无两侧箭头、滑动提示；派发 TouchEvent 验证左滑 S1→S2、右滑 S2→S1；设置抽屉满宽 390 且输入框 16px）；平板 820×1180（`tablet`；首页 4 入口 4 列；两侧 58px 悬浮箭头可见、底部 `.pager-btn` 隐藏、5 个圆点；点两侧箭头 S1→S2→S1；设置抽屉 540px）；电脑 1280×900（`desktop`；4 入口 4 列、无悬浮箭头、保留 Ctrl+V 提示）；
@@ -279,6 +280,7 @@
 11. **设置 → 界面大小**：四档（90% / 100% / 110% / 120%）整体 CSS `zoom` 缩放，写入 `AppConfig.uiScale`，`.seg-ui` 自适应换行；E2E 69。
 12. **Git 版本控制**：初始化本地仓库、`origin` 指向 `https://github.com/Big-Zhang123/math-agent.git`；`01-开发方案与可行性评估.md` 仅本地保留、已列入 `.gitignore` 不入库；每次改动 `commit + push` 同步。
 13. **初始页极简**：删除首页 hero 标题/副标题、状态胶囊、示例区标题与段落、底部说明和顶栏副标题；只留入口卡片（每条说明 ≤27 字）、≤27 字拖拽提示和三个示例按钮；副标题隐藏后卡片说明在电脑/平板/手机都显示；E2E 69。
-14. **AI 响应诊断增强**（针对“厂商返回了空内容”）：`chat()` 先读文本再解析 JSON，识别 HTTP 200 响应体内的 `error` 字段、`choices[0].text` 旧格式；空内容时向浏览器控制台 `console.warn('[math-agent] 模型返回空内容', {...})` 打印 finish_reason / usage / reasoningLen / messageKeys / 响应片段，并按“只有思考内容（reasoning_content）/ finish_reason=length / content_filter / 没有 choices / 其他”区分提示；异常非 JSON、HTTP 失败、OCR 非 JSON 也写入控制台日志；识别阶段 maxTokens 由 4096 提升到 8192；自测新增 `[9]` 8 项（共 100 项）。
+14. **AI 响应诊断增强**（针对“厂商返回了空内容”）：`chat()` 先读文本再解析 JSON，识别 HTTP 200 响应体内的 `error` 字段、`choices[0].text` 旧格式；空内容时向浏览器控制台 `console.warn('[math-agent] 模型返回空内容', {...})` 打印 finish_reason / usage / reasoningLen / messageKeys / 响应片段，并按“只有思考内容（reasoning_content）/ finish_reason=length / content_filter / 没有 choices / 其他”区分提示；异常非 JSON、HTTP 失败、OCR 非 JSON 也写入控制台日志；识别阶段 maxTokens 由 4096 提升到 8192；自测新增 `[9]` 8 项。
+15. **思考档位（thinking low/default）**：按各厂商 2026-12-20 API 文档给 `providers.json` 所有预设厂商（custom 除外）写 `thinking.low/default/rules`；`solveProblem` 与修复回灌使用 `low`，`recognize` 与 `probeText` 使用 `default`（不传思考字段，沿用模型默认）；预设厂商不再发送 `temperature`；新增 `docs/thinking-config.md` 与自测 `[10]` 12 项（共 112 项）；E2E 69。
 
 — 完 —
