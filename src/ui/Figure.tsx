@@ -1,0 +1,371 @@
+import { useMemo } from 'preact/hooks';
+import type { FigureOp, GhostCard, FigureSpec, MotionSpec } from '../contracts';
+import {
+  sceneFromSpec, anchorOf, arcPath, arcFromNames, segId, angleColorMap, angleKeyFromId, type Scene, type Vec,
+} from '../render/scene';
+import { evalMotion, motionTrail } from '../render/motion';
+
+interface Props {
+  spec?: FigureSpec | null;
+  activeIds?: string[];
+  ops?: FigureOp[];
+  ghost?: GhostCard | null;
+  ghostsDone?: boolean;
+  angleColors?: Record<string, string>;
+  /** ## 运动：动态点/线段/角公式 */
+  motion?: MotionSpec | null;
+  /** 动画当前时间 t；不传时取 motion.time.min */
+  motionT?: number;
+  height?: number;
+}
+
+function splitPointList(s: string | undefined): string[] {
+  return (s ?? '').split(',').map(x => x.trim().replace(/^fig:/, '')).filter(Boolean);
+}
+
+function parseRayTok(tok: string): { v: string; p: string } | null {
+  if (tok.length === 1) return { v: 'O', p: tok };
+  if (tok.length === 2) return { v: tok[0], p: tok[1] };
+  return null;
+}
+
+function GhostLayer({ scene, card }: { scene: Scene; card: GhostCard }) {
+  const els: any[] = [];
+  card.ops.forEach((raw, i) => {
+    const tokens = raw.match(/"[^"]*"|\S+/g) ?? [];
+    const op = tokens[0]; const label = (raw.match(/"([^"]*)"/) ?? [])[1];
+    const key = `g${i}`;
+    if (op === 'arc' && tokens[1]) {
+      const [a, b] = tokens[1].split('>');
+      const ra = parseRayTok(a ?? ''), rb = parseRayTok(b ?? '');
+      const o = ra && scene.pos[ra.v], pa = ra && scene.pos[ra.p], pb = rb && scene.pos[rb.p];
+      if (o && pa && pb) {
+        const r = 112 + i * 28; // 同卡多张弧错开半径，避免叠在一起
+        const a1 = Math.atan2(pa.y - o.y, pa.x - o.x), a2 = Math.atan2(pb.y - o.y, pb.x - o.x);
+        els.push(<g key={key} class="ghost-el">
+          <path d={arcPath(o, a1, a2, r)} class="ghost-arc" />
+          {label && <text x={o.x + Math.cos((a1 + a2) / 2) * (r + 22)} y={o.y + Math.sin((a1 + a2) / 2) * (r + 22)} class="ghost-label" text-anchor="middle">{label}</text>}
+        </g>);
+      }
+    } else if (op === 'split' && tokens[1]) {
+      const [name, nStr] = tokens[1].split(':');
+      const n = Number(nStr) || 2;
+      let v = '', pa = '', pb = '';
+      if (name.includes('>')) { const [a, b] = name.split('>'); const ra = parseRayTok(a), rb = parseRayTok(b); v = ra?.v ?? 'O'; pa = ra?.p ?? ''; pb = rb?.p ?? ''; }
+      else if (name.length === 3) { v = name[1]; pa = name[0]; pb = name[2]; }
+      const o = scene.pos[v], A = scene.pos[pa], B = scene.pos[pb];
+      if (o && A && B) {
+        const a1 = Math.atan2(A.y - o.y, A.x - o.x), a2 = Math.atan2(B.y - o.y, B.x - o.x);
+        const r = 136;
+        for (let k = 1; k < n; k++) {
+          const ang = a1 + (a2 - a1) * k / n;
+          els.push(<line key={`${key}-${k}`} x1={o.x} y1={o.y} x2={o.x + Math.cos(ang) * 178} y2={o.y + Math.sin(ang) * 178} class="ghost-ray" />);
+        }
+        els.push(<path key={`${key}-a`} d={arcPath(o, a1, a2, r)} class="ghost-arc thin" />);
+        els.push(<text key={`${key}-t`} x={o.x + Math.cos((a1 + a2) / 2) * (r + 26)} y={o.y + Math.sin((a1 + a2) / 2) * (r + 26)} class="ghost-label" text-anchor="middle">{n === 2 ? '两半' : `${n} 份`}</text>);
+      }
+    } else if (op === 'arrow' && tokens[1]) {
+      const [a, b] = tokens[1].split('>');
+      const pa = scene.pos[a ?? ''], pb = scene.pos[b ?? ''];
+      if (pa && pb) {
+        const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2 - 26;
+        els.push(<g key={key} class="ghost-el">
+          <line x1={pa.x} y1={pa.y} x2={pb.x} y2={pb.y} class="ghost-arrow" marker-end="url(#ghost-arrowhead)" />
+          {label && <text x={mx} y={my} class="ghost-label" text-anchor="middle">{label}</text>}
+        </g>);
+      }
+    } else if (op === 'brace' && tokens[1]) {
+      const [a, b] = tokens[1].split('>');
+      const pa = scene.pos[a ?? ''], pb = scene.pos[b ?? ''];
+      if (pa && pb) {
+        const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2 + 34;
+        const dx = pb.x - pa.x, dy = pb.y - pa.y, len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len * 16, ny = dx / len * 16;
+        els.push(<g key={key} class="ghost-el">
+          <path d={`M ${pa.x} ${pa.y} q ${dx * 0.25 + nx} ${dy * 0.25 + ny} ${dx * 0.5} ${dy * 0.5} q ${dx * 0.25 - nx} ${dy * 0.25 - ny} ${dx * 0.5} ${dy * 0.5}`} class="ghost-arc" fill="none" />
+          {label && <text x={mx} y={my + (ny > 0 ? 14 : -6)} class="ghost-label" text-anchor="middle">{label}</text>}
+        </g>);
+      }
+    } else if (op === 'move' && tokens[1]) {
+      const [a, b] = tokens[1].split('->');
+      const pa = scene.pos[a?.trim() ?? ''], pb = scene.pos[(b ?? '').trim()];
+      if (pa && pb) els.push(<g key={key} class="ghost-el"><line x1={pa.x} y1={pa.y} x2={pb.x} y2={pb.y} class="ghost-arrow dashed" marker-end="url(#ghost-arrowhead)" />{label && <text x={(pa.x + pb.x) / 2} y={(pa.y + pb.y) / 2 - 12} class="ghost-label" text-anchor="middle">{label}</text>}</g>);
+    } else if (op === 'tag') {
+      const at = /at=([\d.]+),([\d.]+)/.exec(raw);
+      if (at && label) els.push(<text key={key} x={Number(at[1]) * scene.width} y={Number(at[2]) * scene.height} class="ghost-label big" text-anchor="middle">{label}</text>);
+    }
+  });
+  return <g class="ghost-layer">{els}</g>;
+}
+
+export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColors, motion = null, motionT, height = 300 }: Props) {
+  const scene = useMemo(() => sceneFromSpec(spec), [spec]);
+  const active = useMemo(() => new Set(activeIds.map(a => a.replace(/^fig:/, ''))), [activeIds]);
+  const autoColors = useMemo(() => angleColorMap(spec, [ops]), [spec, ops]);
+  const colors = angleColors ?? autoColors;
+  const motionState = useMemo(
+    () => (motion ? evalMotion(motion, motionT ?? motion.time.min, scene.pos) : null),
+    [motion, motionT, scene],
+  );
+  const motionPointIds = useMemo(() => new Set((motion?.points ?? []).map(p => p.id)), [motion]);
+  const angleColor = (id: string, fallback: string): string => {
+    const k = angleKeyFromId(id);
+    return (k && colors[k]) || fallback;
+  };
+  // 紧贴图形内容的视野：避免“大框里画很小一团”，图与标注能占满画板
+  const vb = useMemo(() => {
+    const pts = scene.points;
+    if (!pts.length) return { x: 0, y: 0, w: scene.width, h: scene.height };
+    const trail = motion ? motionTrail(motion) : [];
+    const xs = [...pts.map(p => p.x), ...trail.map(p => p.x)], ys = [...pts.map(p => p.y), ...trail.map(p => p.y)];
+    let x0 = Math.max(0, Math.min(...xs) - 150), x1 = Math.min(scene.width, Math.max(...xs) + 150);
+    let y0 = Math.max(0, Math.min(...ys) - 120), y1 = Math.min(scene.height, Math.max(...ys) + 120);
+    const minW = 520, minH = 480;
+    if (x1 - x0 < minW) { const mid = (x0 + x1) / 2; x0 = Math.max(0, mid - minW / 2); x1 = Math.min(scene.width, x0 + minW); x0 = Math.max(0, x1 - minW); }
+    if (y1 - y0 < minH) { const mid = (y0 + y1) / 2; y0 = Math.max(0, mid - minH / 2); y1 = Math.min(scene.height, y0 + minH); y0 = Math.max(0, y1 - minH); }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }, [scene, motion]);
+
+  if (!spec || !scene.points.length) {
+    return (
+      <div class="figure-empty" style={{ height: `${Math.min(height, 220)}px` }}>
+        <span>这道题没有图，我会把每一种可能的位置都讲清楚</span>
+      </div>
+    );
+  }
+
+  // 累积执行 @fig 指令（简单可视化：arc / label / tick / badge / pulse / highlight / reveal / hide / split）
+  const extraArcs: Array<{ id: string; names: [string, string, string]; text?: string; marks: number; derived: boolean; pulse: boolean }> = [];
+  const extraLabels: Array<{ anchor: string; text: string; derived: boolean; pulse: boolean }> = [];
+  const ticks: Array<{ seg: string; count: number; derived: boolean }> = [];
+  const badges: Array<{ point: string; badge: string }> = [];
+  const pulse = new Set<string>();
+  const hidden = new Set<string>();
+  const derivedIds = new Set<string>();
+  const splitArcs: Array<{ id: string; into: number }> = [];
+
+  for (const op of ops) {
+    const a = op.args;
+    const tone = a.tone ?? 'derived';
+    if (op.op === 'arc') {
+      const id = a.arc ?? a.target ?? '';
+      const names = id.replace(/^arc_/, '').split('');
+      if (names.length === 3) extraArcs.push({ id, names: names as [string, string, string], text: a.text, marks: Number(a.marks ?? 1), derived: tone === 'derived', pulse: false });
+    } else if (op.op === 'label') {
+      if (a.anchor) extraLabels.push({ anchor: a.anchor, text: a.text ?? '', derived: tone === 'derived', pulse: false });
+    } else if (op.op === 'tick') {
+      const seg = (a.target ?? '').replace(/^seg_/, '');
+      if (seg) ticks.push({ seg, count: Number(a.count ?? 1), derived: tone === 'derived' });
+    } else if (op.op === 'badge') {
+      if (a.point) badges.push({ point: a.point.replace(/^pt_/, ''), badge: a.badge ?? 'midpoint' });
+    } else if (op.op === 'pulse') {
+      splitPointList(a.ids ?? a.target).forEach(x => pulse.add(x));
+    } else if (op.op === 'reveal') {
+      splitPointList(a.ids ?? a.target).forEach(x => hidden.delete(x));
+    } else if (op.op === 'hide') {
+      splitPointList(a.ids ?? a.target).forEach(x => hidden.add(x));
+    } else if (op.op === 'split') {
+      for (const id of splitPointList(a.target ?? a.ids)) splitArcs.push({ id, into: Number(a.into ?? 2) });
+    }
+    if (tone === 'derived') {
+      for (const k of splitPointList(op.args.ids ?? op.args.target ?? op.args.arc ?? op.args.anchor)) derivedIds.add(k);
+    }
+  }
+
+  const ink = '#1d1d1f';
+  const given = '#b7791f';
+  const derived = '#c2410c';
+  const activeColor = '#b7791f';
+
+  const renderArc = (key: string, path: string, cls: string, color: string, marks: number, isActive: boolean, dashed = false) => (
+    <g key={key} class={`${cls} ${isActive ? 'is-active' : ''}`}>
+      {isActive && <path d={path} fill="none" stroke={color} stroke-width="11" stroke-linecap="round" opacity="0.16" />}
+      {[0, 1, 2].slice(0, Math.max(1, marks)).map(k => (
+        <path key={k} d={path} fill="none" stroke={color} stroke-width={(isActive ? 4.2 : 3) - k * 0.4} stroke-linecap="round"
+          stroke-dasharray={dashed ? '10 7' : undefined}
+          transform={k ? `translate(0 ${k * 7})` : undefined} opacity={k ? 0.8 : 1} />
+      ))}
+    </g>
+  );
+
+  const tickMarks = (seg: string, count: number, color: string) => {
+    const r = scene.rays.find(x => x.id === `seg_${seg}` || x.id === segId(seg[0] ?? '', seg[1] ?? ''));
+    if (!r) return null;
+    const mx = (r.a.x + r.b.x) / 2, my = (r.a.y + r.b.y) / 2;
+    const dx = r.b.x - r.a.x, dy = r.b.y - r.a.y, len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len, ny = dx / len;
+    return [0, 1, 2, 3].slice(0, Math.min(4, count)).map(k => {
+      const ox = mx + (dx / len) * (k - (Math.min(4, count) - 1) / 2) * 10;
+      const oy = my + (dy / len) * (k - (Math.min(4, count) - 1) / 2) * 10;
+      return <line key={k} x1={ox - nx * 9} y1={oy - ny * 9} x2={ox + nx * 9} y2={oy + ny * 9} stroke={color} stroke-width="2.2" stroke-linecap="round" />;
+    });
+  };
+
+  return (
+    <div class="figure-wrap" style={{ ['--fig-h' as string]: `${height}px` }}>
+      <svg viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`} class="figure-svg" role="img" aria-label="题目图形">
+        <defs>
+          <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L0,6 L9,3 z" fill={ink} />
+          </marker>
+          <marker id="ghost-arrowhead" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L0,6 L9,3 z" fill="#8a8a8e" />
+          </marker>
+          <marker id="motion-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
+            <path d="M0,0 L0,6 L9,3 z" fill={derived} />
+          </marker>
+        </defs>
+
+        {/* 射线 / 直线 / 线段 */}
+        {scene.rays.map(r => {
+          const id = r.id;
+          if (hidden.has(id)) return null;
+          const isActive = active.has(id);
+          const isDerived = derivedIds.has(id);
+          const color = isActive ? activeColor : isDerived ? derived : ink;
+          return (
+            <g key={id} data-id={id} class={`fig-ray ${isActive ? 'is-active' : ''}`}>
+              <line x1={r.a.x} y1={r.a.y} x2={r.b.x} y2={r.b.y} stroke={isActive ? 'rgba(183,121,31,0.16)' : 'transparent'} stroke-width="14" stroke-linecap="round" />
+              <line x1={r.a.x} y1={r.a.y} x2={r.b.x} y2={r.b.y} stroke={color} stroke-width={isActive ? 3.4 : isDerived ? 2.6 : 2.2}
+                stroke-linecap="round" stroke-dasharray={isDerived ? '7 5' : undefined} />
+            </g>
+          );
+        })}
+
+        {/* 弧（来自 figureSpec） */}
+        {scene.arcs.map(arc => {
+          const o = scene.pos[arc.at[1]]; if (!o) return null;
+          const isActive = active.has(arc.id);
+          const id = arc.id;
+          if (hidden.has(id)) return null;
+          const path = arcPath(o, arc.a1, arc.a2, arc.radius);
+          const mid = (arc.a1 + arc.a2) / 2;
+          const split = splitArcs.find(s => s.id === id);
+          const ac = angleColor(id, given);
+          return (
+            <g key={id} data-id={id} data-angle={angleKeyFromId(id) ?? undefined}>
+              {renderArc(id, path, 'fig-arc angle-arc', ac, arc.marks, isActive)}
+              {split && [1, 2].slice(0, Math.max(0, split.into - 1)).map(k => (
+                <line key={k} x1={o.x} y1={o.y} x2={o.x + Math.cos(arc.a1 + (arc.a2 - arc.a1) * k / split.into) * (arc.radius + 16)}
+                  y2={o.y + Math.sin(arc.a1 + (arc.a2 - arc.a1) * k / split.into) * (arc.radius + 16)} stroke={derived} stroke-width="1.6" stroke-dasharray="3 4" />
+              ))}
+              {arc.value && <text x={o.x + Math.cos(mid) * (arc.radius + 32)} y={o.y + Math.sin(mid) * (arc.radius + 32) + 6}
+                text-anchor="middle" class="fig-value angle-value" fill={ac}>{arc.value}</text>}
+            </g>
+          );
+        })}
+
+        {/* marks */}
+        {scene.marks.map(m => {
+          if (m.kind === 'rightAngle' && m.refs.length >= 3) {
+            const [A, O, B] = m.refs;
+            const pa = scene.pos[A], po = scene.pos[O], pb = scene.pos[B];
+            if (!pa || !po || !pb) return null;
+            const u = { x: (pa.x - po.x) / (Math.hypot(pa.x - po.x, pa.y - po.y) || 1), y: (pa.y - po.y) / (Math.hypot(pa.x - po.x, pa.y - po.y) || 1) };
+            const v = { x: (pb.x - po.x) / (Math.hypot(pb.x - po.x, pb.y - po.y) || 1), y: (pb.y - po.y) / (Math.hypot(pb.x - po.x, pb.y - po.y) || 1) };
+            const s = 24;
+            const p1 = { x: po.x + u.x * s, y: po.y + u.y * s };
+            const p2 = { x: po.x + (u.x + v.x) * s, y: po.y + (u.y + v.y) * s };
+            const p3 = { x: po.x + v.x * s, y: po.y + v.y * s };
+            const on = active.has(m.id);
+            return <path key={m.id} d={`M ${p1.x} ${p1.y} L ${p2.x} ${p2.y} L ${p3.x} ${p3.y}`} fill="none" stroke={on ? activeColor : given} stroke-width={on ? 3.2 : 2.2} stroke-linejoin="round" />;
+          }
+          if (m.kind === 'equalTick') return <g key={m.id}>{tickMarks(m.refs[0]?.replace(/^seg_/, '') ?? '', 1, given)}</g>;
+          if (m.kind === 'midpoint') {
+            const p = scene.pos[m.refs[0]?.replace(/^pt_/, '') ?? ''];
+            if (!p) return null;
+            return <circle key={m.id} cx={p.x} cy={p.y} r="5" fill="#fff" stroke={given} stroke-width="2.2" />;
+          }
+          return null;
+        })}
+
+        {/* @fig ticks / badges */}
+        {ticks.map((t, i) => <g key={`tick-${i}`}>{tickMarks(t.seg, t.count, t.derived ? derived : given)}</g>)}
+        {badges.map((b, i) => {
+          const p = scene.pos[b.point]; if (!p) return null;
+          return <circle key={`badge-${i}`} cx={p.x} cy={p.y} r="6" fill="#fff" stroke={derived} stroke-width="2.4" />;
+        })}
+
+        {/* 点 */}
+        {scene.points.map(p => {
+          if (hidden.has(p.id) || motionPointIds.has(p.name)) return null;
+          const isActive = active.has(p.id);
+          return (
+            <g key={p.id} data-id={p.id}>
+              <circle cx={p.x} cy={p.y} r={isActive ? 5.6 : 4.2} fill={isActive ? activeColor : ink} />
+              {pulse.has(p.id) && <circle cx={p.x} cy={p.y} r="14" fill="none" stroke={derived} stroke-width="2" class="pulse-ring" />}
+            </g>
+          );
+        })}
+
+        {/* 文本标签 */}
+        {scene.texts.map(t => (
+          (hidden.has(t.id) || motionPointIds.has(t.text.trim())) ? null : (
+            <text key={t.id} x={t.x} y={t.y} class="fig-label" fill={active.has(t.id) ? activeColor : ink}>{t.text}</text>
+          )
+        ))}
+
+        {/* @fig 新增弧 */}
+        {extraArcs.map((ea, i) => {
+          const o = scene.pos[ea.names[1]], pa = scene.pos[ea.names[0]], pb = scene.pos[ea.names[2]];
+          if (!o || !pa || !pb) return null;
+          const base = arcFromNames(scene, ea.names);
+          if (!base) return null;
+          const path = arcPath(o, base.a1, base.a2, base.radius + 24);
+          const mid = (base.a1 + base.a2) / 2;
+          const ac = angleColor(ea.id, ea.derived ? derived : given);
+          return (
+            <g key={`xa-${i}`} class={ea.derived ? 'derived-group' : 'given-group'} data-angle={angleKeyFromId(ea.id) ?? undefined}>
+              {renderArc(`xa-${i}`, path, 'fig-arc derived-arc angle-arc', ac, ea.marks, false, ea.derived)}
+              {ea.text && <text x={o.x + Math.cos(mid) * (base.radius + 56)} y={o.y + Math.sin(mid) * (base.radius + 56) + 6} text-anchor="middle" class="fig-value angle-value" fill={ac}>{ea.text}</text>}
+            </g>
+          );
+        })}
+
+        {/* @fig 新增标签：指向某个角弧时，用这个角的同一种颜色（如 45° 与 ∠MON 的弧同色） */}
+        {extraLabels.map((lb, i) => {
+          const a = anchorOf(scene, lb.anchor); if (!a) return null;
+          const ac = angleColor(lb.anchor, lb.derived ? derived : given);
+          return <text key={`xl-${i}`} x={a.x + 20} y={a.y - 14} class="fig-value angle-value" fill={ac} text-anchor="middle" data-anchor={lb.anchor}>{lb.text}</text>;
+        })}
+
+        {pulse.size > 0 && [...pulse].map(id => {
+          const a = anchorOf(scene, id); if (!a) return null;
+          return <circle key={`p-${id}`} cx={a.x} cy={a.y} r="22" fill="none" stroke={angleColor(id, derived)} stroke-width="2.6" class="pulse-ring" />;
+        })}
+
+        {/* 动态几何层（## 运动）：公式在 t 时刻算出的点 / 线段 / 角 */}
+        {motionState && (
+          <g class="motion-layer">
+            {motionState.segments.map(sg => (
+              <line key={`mseg-${sg.id}`} class="motion-seg" data-seg-id={sg.id}
+                x1={sg.a.x} y1={sg.a.y} x2={sg.b.x} y2={sg.b.y}
+                stroke="#1d4ed8" stroke-width="3.2" stroke-linecap="round" />
+            ))}
+            {motionState.angles.map(ag => {
+              const mid = (ag.a1 + ag.a2) / 2;
+              const lr = ag.radius + 38;
+              return (
+                <g key={`mang-${ag.id}`} class="motion-angle" data-angle-id={ag.id} data-deg={ag.deg.toFixed(1)}>
+                  <path d={arcPath(ag.at, ag.a1, ag.a2, ag.radius)} fill="none" stroke="#c2410c" stroke-width="3.4" stroke-linecap="round" />
+                  <text x={ag.at.x + Math.cos(mid) * lr} y={ag.at.y + Math.sin(mid) * lr + 8}
+                    text-anchor="middle" class="fig-value motion-angle-label" fill="#c2410c">{ag.text}</text>
+                </g>
+              );
+            })}
+            {motionState.points.map(mp => (
+              <g key={`mpt-${mp.id}`} class="motion-point" data-point-id={mp.id} data-x={mp.x.toFixed(2)} data-y={mp.y.toFixed(2)}>
+                <circle cx={mp.x} cy={mp.y} r="11" fill="none" stroke="#1d4ed8" stroke-width="1.6" opacity="0.3" />
+                <circle cx={mp.x} cy={mp.y} r="6.2" fill="#1d4ed8" />
+                <text x={mp.x + 14} y={mp.y - 14} class="fig-label motion-point-label" fill="#1d4ed8">{mp.label}</text>
+              </g>
+            ))}
+          </g>
+        )}
+
+        {/* 思路动画层 */}
+        {ghost && <GhostLayer scene={scene} card={ghost} />}
+      </svg>
+    </div>
+  );
+}

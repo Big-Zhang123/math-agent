@@ -1,0 +1,254 @@
+import type { ParsedScript, Problem, SystemKind } from '../contracts';
+import { KB, FORBIDDEN_TERMS } from '../data/kb';
+import { validateMotion } from '../render/motion';
+
+export interface Issue { level: 'error' | 'warn'; code: string; line?: number; msg: string; }
+export interface CheckResult { id: string; ok: boolean; detail: string; line: number; }
+export interface VerifyResult { ok: boolean; issues: Issue[]; checks: CheckResult[]; }
+
+// ---------- 迷你表达式求值器（+ - * / ^ ( ) abs() 与已赋值变量） ----------
+export function evalExpr(src: string, vars: Record<string, number>): number {
+  const s = src.replace(/\s+/g, '');
+  let p = 0;
+  const peek = () => s[p];
+  const eat = (c: string) => { if (s[p] === c) { p++; return true; } return false; };
+  function parseExpr(): number {
+    let v = parseTerm();
+    for (;;) {
+      if (eat('+')) v += parseTerm();
+      else if (eat('-')) v -= parseTerm();
+      else return v;
+    }
+  }
+  function parseTerm(): number {
+    let v = parseUnary();
+    for (;;) {
+      if (eat('*')) v *= parseUnary();
+      else if (eat('/')) { const d = parseUnary(); if (d === 0) throw new Error('除以 0'); v /= d; }
+      else return v;
+    }
+  }
+  function parseUnary(): number {
+    if (eat('-')) return -parseUnary();
+    if (eat('+')) return parseUnary();
+    return parsePow();
+  }
+  function parsePow(): number {
+    const base = parseAtom();
+    if (eat('^')) return Math.pow(base, parseUnary());
+    return base;
+  }
+  function parseAtom(): number {
+    if (eat('(')) { const v = parseExpr(); if (!eat(')')) throw new Error('缺少右括号'); return v; }
+    const fn = /^abs\(/.exec(s.slice(p));
+    if (fn) { p += 4; const v = parseExpr(); if (!eat(')')) throw new Error('abs 缺少右括号'); return Math.abs(v); }
+    const num = /^\d+(\.\d+)?/.exec(s.slice(p));
+    if (num) { p += num[0].length; return Number(num[0]); }
+    const id = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(p));
+    if (id) {
+      p += id[0].length;
+      if (!(id[0] in vars)) throw new Error(`未赋值的变量 ${id[0]}`);
+      return vars[id[0]];
+    }
+    throw new Error(`无法解析: ${s.slice(p) || '(结尾)'}`);
+  }
+  const v = parseExpr();
+  if (p !== s.length) throw new Error(`多余字符: ${s.slice(p)}`);
+  if (!Number.isFinite(v)) throw new Error('结果不是有限数');
+  return v;
+}
+
+export function runChecks(script: ParsedScript): CheckResult[] {
+  const out: CheckResult[] = [];
+  for (const st of script.steps) {
+    for (const ck of st.checks) {
+      const vars: Record<string, number> = {};
+      let detail = '';
+      let ok = true;
+      try {
+        // 语法：@check ID | let a=1; b=a+1; expect b=2
+        // 第一个子句必须 let；expect 之前的分号子句（可省略重复的 let）都是赋值。
+        const rawClauses = ck.raw.slice(ck.raw.indexOf('|') + 1).split(';').map(s => s.trim()).filter(Boolean);
+        let seenLet = false;
+        for (const cl of rawClauses) {
+          if (cl.startsWith('expect ')) continue;
+          let body = cl;
+          if (body.startsWith('let ')) { seenLet = true; body = body.slice(4).trim(); }
+          else if (!seenLet) throw new Error('@check 缺少 let 子句');
+          const eq = body.indexOf('=');
+          if (eq < 0) throw new Error(`let 缺少 = ：${cl}`);
+          const name = body.slice(0, eq).trim();
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new Error(`变量名不合法：${name}`);
+          vars[name] = evalExpr(body.slice(eq + 1), vars);
+        }
+        if (!seenLet) throw new Error('@check 缺少 let 子句');
+        const ex = ck.expect;
+        const eq = ex.indexOf('=');
+        if (eq < 0) throw new Error('expect 缺少 =');
+        const lhs = evalExpr(ex.slice(0, eq), vars);
+        const rhs = evalExpr(ex.slice(eq + 1), vars);
+        ok = Math.abs(lhs - rhs) <= 1e-6;
+        detail = `lhs=${lhs} rhs=${rhs}`;
+      } catch (e) {
+        ok = false; detail = (e as Error).message;
+      }
+      out.push({ id: ck.id, ok, detail, line: ck.line });
+    }
+  }
+  return out;
+}
+
+export interface VerifyOptions {
+  allowedIds: Set<string>;
+  sceneIds?: Set<string>;
+  system: SystemKind;
+}
+
+export function verifyScript(script: ParsedScript, problem: Problem, opts: VerifyOptions): VerifyResult {
+  const issues: Issue[] = [];
+  const err = (code: string, msg: string, line?: number) => issues.push({ level: 'error', code, msg, line });
+  const warn = (code: string, msg: string, line?: number) => issues.push({ level: 'warn', code, msg, line });
+
+  for (const e of script.errors) err('E_SYNTAX', e.msg, e.line);
+
+  const condIds = new Set(problem.conditions.map(c => c.id));
+  const allAllowedText = opts.allowedIds;
+  const scene = opts.sceneIds ?? new Set<string>();
+  // 允许引用"由 @fig 新造"的元素：arc_XYZ（当三点都在图上）与 label_* / bisector_* 等派生 id
+  const hasFig = (id: string): boolean => {
+    if (scene.has(id)) return true;
+    const m = /^arc_([A-Za-z])([A-Za-z])([A-Za-z])$/.exec(id);
+    if (m && scene.has(`pt_${m[1]}`) && scene.has(`pt_${m[2]}`) && scene.has(`pt_${m[3]}`)) return true;
+    if (/^(label_|bisector_|pos_|arrow_|speed_)/.test(id)) return true;
+    return false;
+  };
+
+  // meta 知识 id
+  for (const k of script.meta.knowledge) {
+    if (!KB.some(e => e.id === k)) err('E_UNKNOWN_KNOWLEDGE', `@meta 引用了不存在的知识 ${k}`);
+    else if (!allAllowedText.has(k)) err('E_OUT_OF_SCOPE_KNOWLEDGE', `@meta 使用未学知识 ${k}（${KB.find(e => e.id === k)?.name}）`);
+  }
+
+  const seenSids: string[] = [];
+  for (const st of script.steps) {
+    const priorSids = new Set(seenSids);
+    const refConds = new Set<string>();
+    const refFigs = new Set<string>();
+
+    for (const r of st.reasons) {
+      for (const ref of r.refs) {
+        if (/^C\d+$/.test(ref)) {
+          if (!condIds.has(ref)) err('E_REF_MISSING', `∵ 引用了不存在的条件 ${ref}`, r.line);
+          refConds.add(ref);
+        } else if (/^S\d+$/.test(ref)) {
+          if (!priorSids.has(ref)) err('E_REF_ORDER', `∵ 引用的 ${ref} 不在本步之前`, r.line);
+        } else if (/^fig:/.test(ref)) {
+          const fid = ref.slice(4);
+          if (!hasFig(fid)) err('E_FIG_MISSING', `∵ 引用了图上不存在的证据 ${fid}`, r.line);
+          refFigs.add(fid);
+        } else if (/^[KM]_/.test(ref)) {
+          const e = KB.find(x => x.id === ref);
+          if (!e) err('E_UNKNOWN_KNOWLEDGE', `∵ 引用了不存在的知识 ${ref}`, r.line);
+          else if (!allAllowedText.has(ref)) err('E_OUT_OF_SCOPE_KNOWLEDGE', `∵ 使用了未学知识 ${ref}（${e.name}）`, r.line);
+        } else {
+          err('E_REF_BAD', `∵ 引用格式不合法：${ref}`, r.line);
+        }
+      }
+    }
+
+    // @focus 必须覆盖 ∵ 引用的条件与图上元素
+    if (refConds.size || refFigs.size) {
+      if (!st.focus) warn('E_FOCUS_MISSING', `${st.sid} 有 ∵ 引用但缺少 @focus（本步将不高亮）`, st.line);
+      else {
+        for (const c of refConds) if (!st.focus.conds.includes(c)) err('E_FOCUS_INCOMPLETE', `@focus 缺少 ∵ 引用的条件 ${c}`, st.focus.line);
+        for (const f of refFigs) if (!st.focus.fig.includes(f)) err('E_FOCUS_INCOMPLETE', `@focus 缺少 ∵ 引用的图上证据 ${f}`, st.focus.line);
+        for (const c of st.focus.conds) if (!condIds.has(c)) err('E_REF_MISSING', `@focus 引用了不存在的条件 ${c}`, st.focus.line);
+        for (const f of st.focus.fig) if (!hasFig(f)) err('E_FIG_MISSING', `@focus 引用了图上不存在的证据 ${f}`, st.focus.line);
+        for (const s of st.focus.steps) if (!priorSids.has(s)) err('E_REF_ORDER', `@focus 引用了不在本步之前的步骤 ${s}`, st.focus.line);
+      }
+    }
+
+    // 数理系统禁止图形工具
+    if (opts.system === 'number') {
+      if (st.figOps.length) err('E_SYSTEM_FORBIDDEN_TOOL', `${st.sid}：数理系统不允许 @fig`, st.line);
+      if (st.focus?.fig.length) err('E_SYSTEM_FORBIDDEN_TOOL', `${st.sid}：数理系统不允许 @focus fig=`, st.focus.line);
+    }
+
+    // 超纲禁词扫描
+    const texts: Array<{ t: string; line?: number }> = [
+      { t: script.meta.title, line: 1 },
+      ...st.reasons.map(r => ({ t: r.text, line: r.line })),
+      ...st.conclusions.map(c => ({ t: c.text, line: c.line })),
+      ...st.figOps.map(o => ({ t: o.raw, line: o.line })),
+    ];
+    for (const { t, line } of texts) {
+      for (const term of FORBIDDEN_TERMS) {
+        if (t.includes(term)) err('E_FORBIDDEN_TERM', `出现未学/超纲术语「${term}」：${t.slice(0, 40)}`, line);
+      }
+    }
+
+    // 图形指令检查
+    for (const op of st.figOps) {
+      const target = op.args.arc ?? op.args.target ?? op.args.anchor ?? op.args.point ?? op.args.ids ?? op.args.id ?? '';
+      if (op.op === 'arc' && !op.args.arc) err('E_FIG_BAD_OP', '`@fig arc` 缺少目标弧 id', op.line);
+      if ((op.op === 'pulse' || op.op === 'highlight' || op.op === 'reveal' || op.op === 'hide') && !target) err('E_FIG_BAD_OP', `@fig ${op.op} 缺少元素 id`, op.line);
+      if (op.op === 'label' && !op.args.anchor) err('E_FIG_BAD_OP', '@fig label 缺少 anchor=', op.line);
+      if (target) {
+        for (const id of target.split(',')) {
+          const base = id.replace(/^fig:/, '');
+          if (base && !hasFig(base)) err('E_FIG_MISSING', `@fig ${op.op} 目标不存在于当前图形：${base}`, op.line);
+        }
+      }
+      // given 态文本必须可追溯到题目条件
+      if (op.args.tone === 'given' && op.args.text) {
+        const nums = op.args.text.match(/\d+(\.\d+)?/g) ?? [];
+        for (const n of nums) {
+          const inCond = problem.conditions.some(c => c.text.includes(n));
+          if (!inCond) err('E_GIVEN_UNTRACEABLE', `tone=given 的数值 ${n} 在题目条件中找不到依据`, op.line);
+        }
+      }
+    }
+
+    // 数值结论必须有 @check
+    // 数值结论判定：去掉 $，只认"算出具体结果"的形态（"=" 后跟纯数值+可选单位且后面不是运算符/字母；
+    // 或"度数是/长度是/答案是/结果是 45°"）。像 "∠BOC = 90° - x" 这类设元式不算结论。
+    const conclText = st.conclusions.map(c => c.text).join(' ').replace(/\$/g, '').replace(/\s+/g, '');
+    const NUM_UNIT = '(?:°|度|cm|mm|km|m|s|秒|分钟|分|小时|元|个|名|天|次|米|厘米|千米)?';
+    // 数值后不能紧跟运算符/字母/度数符号（否则是 "90°-x" 这类设元式，不是算出的结果）
+    const NUM_END = '(?![+\\-×÷*/0-9A-Za-z°度])';
+    const numericConclusion = new RegExp(`=-?\\d+(?:\\.\\d+)?${NUM_UNIT}${NUM_END}`).test(conclText)
+      || new RegExp(`(?:度数|长度|路程|面积|答案|结果|得)(?:是|为|等于|＝)?-?\\d+(?:\\.\\d+)?${NUM_UNIT}${NUM_END}`).test(conclText);
+    if (numericConclusion && st.checks.length === 0) {
+      err('E_CHECK_MISSING', `${st.sid} 的结论含数值，但本步没有 @check 复算`, st.line);
+    }
+    if (st.checks.length && st.conclusions.length === 0) warn('E_STEP_EMPTY', `${st.sid} 有 @check 但没有 ∴ 结论`, st.line);
+
+    seenSids.push(st.sid);
+  }
+
+  const checks = runChecks(script);
+  for (const c of checks) if (!c.ok) err('E_CHECK_FAILED', `@check ${c.id} 复算失败（${c.detail}）`, c.line);
+
+  // 旁白不得含真实数据（@ghost 旁白/标签中的数字 + 单位/度，split :2 等除外）
+  for (const g of script.ghosts) {
+    const texts = [g.caption, ...g.ops.map(o => (o.match(/"[^"]*"/g) ?? []).join(' '))];
+    for (const t of texts) {
+      if (/\d+(\.\d+)?\s*(°|度|cm|mm|厘米|米|秒|s\b|个|元)/.test(t)) err('E_GHOST_DATA', `@ghost ${g.id} 旁白/标签含真实数据：${t}`, g.line);
+      if (/:\s*[2-9]\b/.test(t) && !/(split|arc|brace)/i.test(t) && /\d+\s*[°度]/.test(t)) err('E_GHOST_DATA', `@ghost ${g.id} 含数字数据`, g.line);
+    }
+    for (const o of g.ops) {
+      if (!/^(arc|arrow|split|brace|move|tag|highlight|dim)\b/.test(o)) warn('E_GHOST_OP', `@ghost ${g.id} 未知操作：${o}`, g.line);
+    }
+  }
+
+  // ## 运动：公式必须可代入求值、点引用必须存在；数理系统禁止动态画板
+  if (script.motion) {
+    if (opts.system === 'number') {
+      err('E_SYSTEM_FORBIDDEN_TOOL', '数理系统禁止使用 @move / 动态画板公式', script.motion.time.line);
+    } else {
+      for (const m of validateMotion(script.motion, scene)) err('E_MOTION_BAD', `动态几何：${m}`, script.motion.time.line);
+    }
+  }
+
+  return { ok: issues.every(i => i.level !== 'error'), issues, checks };
+}

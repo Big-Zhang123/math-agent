@@ -1,0 +1,90 @@
+{
+  "version": "2026-12-20",
+  "freeQuota": {
+    "enabled": true,
+    "pool": ["seed", "glm", "qwen", "gemini"],
+    "probeTimeoutMs": 1500,
+    "failCacheHours": 24
+  },
+  "providers": [
+    {
+      "id": "seed", "displayName": "豆包 / Seed（火山方舟）", "protocol": "openai",
+      "baseUrl": "https://ark.cn-beijing.volces.com/api/v3", "modelsEndpoint": "/models",
+      "consoleUrl": "https://console.volcengine.com/ark",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "deepseek", "displayName": "DeepSeek", "protocol": "openai",
+      "baseUrl": "https://api.deepseek.com/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "https://platform.deepseek.com/",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "glm", "displayName": "智谱 GLM", "protocol": "openai",
+      "baseUrl": "https://open.bigmodel.cn/api/paas/v4", "modelsEndpoint": "/models",
+      "consoleUrl": "https://open.bigmodel.cn/",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "qwen", "displayName": "阿里千问（百炼）", "protocol": "openai",
+      "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "https://bailian.console.aliyun.com/",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "gemini", "displayName": "Google Gemini", "protocol": "openai",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/", "modelsEndpoint": "/models",
+      "consoleUrl": "https://aistudio.google.com/apikey",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "kimi", "displayName": "Kimi（月之暗面）", "protocol": "openai",
+      "baseUrl": "https://api.moonshot.cn/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "https://platform.moonshot.cn/",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "minimax", "displayName": "MiniMax", "protocol": "openai",
+      "baseUrl": "https://api.minimaxi.com/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "https://platform.minimaxi.com/",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "mimo", "displayName": "小米 MiMo", "protocol": "openai",
+      "baseUrl": "https://api.xiaomimimo.com/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "xai", "displayName": "xAI Grok", "protocol": "openai",
+      "baseUrl": "https://api.x.ai/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "https://console.x.ai/",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "openai", "displayName": "OpenAI（ChatGPT）", "protocol": "openai",
+      "baseUrl": "https://api.openai.com/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "https://platform.openai.com/",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "anthropic", "displayName": "Anthropic（Claude）", "protocol": "anthropic",
+      "baseUrl": "https://api.anthropic.com/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "https://console.anthropic.com/",
+      "extraHeaders": { "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "hunyuan", "displayName": "腾讯混元", "protocol": "openai",
+      "baseUrl": "https://api.hunyuan.cloud.tencent.com/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "https://console.cloud.tencent.com/hunyuan",
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
+      "id": "custom", "displayName": "自定义厂商", "protocol": "openai",
+      "baseUrl": "", "modelsEndpoint": "/models",
+      "consoleUrl": "",
+      "models": { "vision": [], "reasoning": [] }
+    }
+  ]
+}

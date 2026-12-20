@@ -1,0 +1,177 @@
+// 契约类型（对应方案 §6 / 附录 E、G、I）
+export type SystemKind = 'angle' | 'segment' | 'number';
+export type InkSource = 'printed' | 'handwritten' | 'uncertain';
+
+export interface FigurePoint {
+  id: string; x: number; y: number; label?: string;
+  source?: InkSource; confidence?: number;
+}
+export interface FigureElement {
+  type: 'ray' | 'line' | 'segment' | 'angleArc';
+  from?: string; through?: string; to?: string; at?: [string, string, string];
+  dashed?: boolean; marks?: number; value?: string;
+  source?: InkSource; confidence?: number;
+}
+export interface FigureMark {
+  kind: 'rightAngle' | 'equalArc' | 'equalTick' | 'midpoint' | 'trisect' | 'parallelArrow';
+  refs: string[]; source?: InkSource; confidence?: number;
+}
+export interface FigureText { text: string; x: number; y: number; kind?: 'name' | 'value' | 'given'; source?: InkSource; confidence?: number; }
+export interface IgnoredInk {
+  id?: string; kind?: string; bbox?: [number, number, number, number];
+  description: string; possiblyCondition?: boolean;
+}
+export interface FigureSpec {
+  canvas?: { width: number; height: number };
+  points: FigurePoint[];
+  elements?: FigureElement[];
+  marks?: FigureMark[];
+  texts?: Array<string | FigureText>;
+  ignoredInk?: IgnoredInk[];
+  figureLegibility?: 'readable' | 'partial' | 'unreadable';
+  template?: { id: string; params: Record<string, unknown> };
+}
+
+export interface Condition {
+  id: string; text: string; quote?: string;
+  kind: 'given' | 'ask' | 'derived';
+  source: string; // text | figure | figure-confirmed
+}
+export interface SubQuestion {
+  id: string; label: string; text: string; quote?: string;
+  figureMode?: 'fromProblem' | 'deriveOwn'; usesGivenFigure?: boolean;
+}
+export interface ImageQuality {
+  blur?: 'clear' | 'slight' | 'blurry';
+  legibility?: 'readable' | 'partial' | 'unreadable';
+  reasons?: string[];
+  missingParts?: string[];
+}
+export type Subject = 'math' | 'chinese' | 'english' | 'physics' | 'chemistry' | 'biology'
+  | 'history' | 'geography' | 'politics' | 'other' | 'not_a_question' | 'mixed';
+
+export interface OCRResult {
+  stem: string;
+  subQuestions?: SubQuestion[];
+  conditions?: Condition[];
+  hasFigureInPhoto?: boolean;
+  figureMention?: string;
+  figureSpec?: FigureSpec | null;
+  figureTexts?: string[];
+  ignoredInk?: IgnoredInk[];
+  uncertainties?: string[];
+  imageQuality?: ImageQuality;
+  figureLegibility?: 'readable' | 'partial' | 'unreadable';
+  subject?: Subject;
+  isMathProblem?: boolean;
+  subjectConfidence?: number;
+  subjectEvidence?: string[];
+  subjectReason?: string;
+}
+
+export type RetakeCode = 'blurry' | 'dark' | 'tooSmall' | 'glare' | 'tilted' | 'incomplete'
+  | 'figureDirty' | 'figureBlurry' | 'mixed' | 'unclear';
+
+export interface GateResult {
+  verdict: 'pass' | 'reject' | 'unclear' | 'retake';
+  subject: Subject;
+  confidence: number;
+  reason: string;
+  evidence: string[];
+  layer: 'L1' | 'L2' | 'L3' | 'L4';
+  needsTextReferee?: boolean;
+  retake?: { code: RetakeCode; reason: string; tips: string[]; count: number };
+}
+
+export interface Problem {
+  stem: string;
+  conditions: Condition[];
+  subQuestions: SubQuestion[];
+  system: SystemKind;
+  subtype?: string;
+  hasFigure: boolean;
+  figureSpec?: FigureSpec | null;
+  figureMode: 'fromProblem' | 'deriveOwn';
+  usedFigure?: boolean;
+  knowledge?: string[];
+  confidence?: number;
+}
+
+// ---- MathScript-MD AST ----
+export interface GhostCard { id: string; caption: string; ops: string[]; line: number; }
+export interface FigureOp { op: string; args: Record<string, string>; raw: string; line: number; }
+export interface CheckDecl { id: string; lets: string[]; expect: string; raw: string; line: number; }
+export interface Step {
+  sid: string;
+  kind?: 'conclude' | 'recall';
+  reasons: Array<{ refs: string[]; text: string; line: number }>;
+  conclusions: Array<{ text: string; line: number }>;
+  focus?: { conds: string[]; steps: string[]; fig: string[]; line: number };
+  figOps: FigureOp[];
+  checks: CheckDecl[];
+  notes: string[];
+  /** 该步骤在 MathScript-MD 里的原文（从 ### S# 到本步最后一个非空行为止），仅工程模式展示 */
+  raw?: string;
+  line: number;
+}
+export interface ScriptMeta {
+  title: string;
+  group: string; ease: number; easeNote: string; knowledge: string[];
+  caseName: string; answer: string;
+}
+export interface ParsedScript {
+  meta: ScriptMeta;
+  ghosts: GhostCard[];
+  steps: Step[];
+  errors: Array<{ line: number; msg: string }>;
+  /** `## 运动` 块：动态点/线段/角的公式（坐标单位与画布 viewBox 一致：x∈[0,1000], y∈[0,760]） */
+  motion?: MotionSpec;
+}
+
+// ---- 动态几何（## 运动）：把随时间变化的点、线段、角写成公式，再按公式做动画 ----
+export interface MotionTime { min: number; max: number; step: number; unit: string; line: number; }
+export interface MotionPointDef { id: string; x: string; y: string; label: string; line: number; }
+export interface MotionSegmentDef { id: string; from: string; to: string; line: number; }
+export interface MotionAngleDef { id: string; at: string; from: string; to: string; label?: string; line: number; }
+export interface MotionSpec {
+  time: MotionTime;
+  /** 常量参数名 → 数值公式（可引用 t 与前面的参数） */
+  params: Record<string, string>;
+  points: MotionPointDef[];
+  segments: MotionSegmentDef[];
+  angles: MotionAngleDef[];
+}
+
+// ---- AI provider ----
+export interface ProviderDef {
+  id: string; displayName: string; protocol: 'openai' | 'anthropic';
+  baseUrl: string; modelsEndpoint?: string; consoleUrl?: string;
+  extraHeaders?: Record<string, string>;
+  models?: { vision?: string[]; reasoning?: string[] };
+}
+
+export interface AppConfig {
+  onboarded: boolean;
+  mode: 'byok' | 'freeQuota';
+  providerId: string;
+  apiKey: string;
+  baseUrl: string;
+  visionModel: string;
+  reasoningModel: string;
+  sessionOnly: boolean;
+  /** 默认 false：解题页不显示任何工程数据/校验反馈；打开后显示每步 Markdown 原文、@check、知识点等 */
+  engineering?: boolean;
+  freePool: string[];
+  lastGoodProvider?: string;
+  triedProviders?: Record<string, { reason: string; at: number }>;
+  // 多厂商并存时：每个厂商各自的 Key / Base URL / 选定模型（byok 模式仍以顶层字段为准）
+  keys?: Record<string, string>;
+  baseUrls?: Record<string, string>;
+  models?: Record<string, { vision?: string; reasoning?: string }>;
+}
+
+export const SUBJECT_LABEL: Record<Subject, string> = {
+  math: '数学', chinese: '语文', english: '英语', physics: '物理', chemistry: '化学',
+  biology: '生物', history: '历史', geography: '地理', politics: '道德与法治',
+  other: '其他学科', not_a_question: '不是题目', mixed: '混合学科',
+};

@@ -1,0 +1,28 @@
+{
+  "version": "gate_v1",
+  "mathSignals": [
+    { "id": "symbol", "weight": 2, "pattern": "[=＝≠≈≤≥±×÷√∠△⊥∥°′″^²π]|\\\\frac|\\\\angle|\\\\triangle" },
+    { "id": "geometry_terms", "weight": 2, "pattern": "角平分线|余角|补角|射线|线段|中点|延长线|求证|证明|如图|对顶角|邻补角|数轴|绝对值|相反数" },
+    { "id": "algebra_terms", "weight": 2, "pattern": "方程|化简|求值|整式|单项式|多项式|同类项|有理数|科学记数法|乘方|代数式|因式分解|分式|二次根式|函数|一元一次" },
+    { "id": "ask_math", "weight": 2, "pattern": "求[^。？?]{0,12}(的值|度数|长度|面积|路程|速度|时间|个数|多少)|解[：:]?\\s*[a-zA-Z0-9(（]|列方程|计算[：:]" },
+    { "id": "equation_pattern", "weight": 3, "pattern": "[0-9xXa-zA-Z)）]\\s*[+\\-*/=×÷]\\s*[0-9xXa-zA-Z(（]" }
+  ],
+  "subjectSignals": {
+    "chinese": ["阅读理解", "阅读下文", "阅读短文", "课文", "作者", "修辞", "比喻", "拟人", "排比", "中心思想", "段落大意", "古诗", "默写", "作文", "病句", "文言文", "解释.*词语", "拼音", "汉字", "表达方式", "描写方法", "下列句子"],
+    "english": ["单词", "音标", "词性", "时态", "完形填空", "语法填空", "翻译句子", "英语作文", "选词填空", "passage", "blank", "according to the", "choose the best", "English"],
+    "physics": ["电路", "电流", "电压", "电阻", "受力分析", "浮力", "压强", "杠杆", "滑轮", "物态变化", "折射", "欧姆", "功率", "机械效率", "速度是多少 m/s"],
+    "chemistry": ["化学式", "化学方程式", "化合价", "元素符号", "溶液", "酸碱盐", "反应现象", "催化剂", "相对分子质量"],
+    "biology": ["细胞", "光合作用", "呼吸作用", "遗传", "基因", "生态系统", "显微镜", "人体"],
+    "history": ["朝代", "条约", "革命", "变法", "战争", "皇帝", "史实", "年代尺", "鸦片战争", "辛亥革命"],
+    "geography": ["地形", "气候", "季风", "洋流", "经纬网", "等高线", "人口分布", "板块", "大洲"],
+    "politics": ["宪法", "权利与义务", "核心价值观", "人民代表大会", "依法治国", "道德与法治"]
+  },
+  "notAQuestionPattern": "^(|[。.，,！!？?\\s]+)$",
+  "decisionHints": {
+    "passIfMathSignalKinds": 2,
+    "rejectIfNonMathScoreAtLeast": 2,
+    "rejectIfStrongNonMathAndMathKindsAtMost": 1,
+    "unclearIfMixedSubjects": true,
+    "alwaysRejectSubjects": ["not_a_question", "mixed"]
+  }
+}

@@ -1,0 +1,266 @@
+# 数学解题 Agent · 交接文档（HANDOVER）
+
+> 交接日期：2026-12-20 ｜ 对应方案：`01-开发方案与可行性评估.md`（v2.3，§15 为本次交接的工程进度）
+> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 92/92、真实 Edge `file://` E2E 56/56）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
+
+---
+
+## 1. 三十秒接手
+
+| 你要做的事 | 怎么做 |
+|---|---|
+| 直接体验成品 | 双击 `math-agent.html`（用 Edge / Chrome）→ 首次向导点「免费额度厂商」零填写进首页 → 点「看示例题」（静态题）或「看动态演示」（动角题，可拖 t / 播放动画），都不耗任何 AI 额度 |
+| 改代码后重新出包 | `npm install` → `npm run typecheck` → `npm test` → `npm run build` → `npm run pack` → `npm run e2e` |
+| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 225 kB，单文件、无 Key、无运行时 CDN） |
+| 接真实模型 | 打开 `math-agent.html` → 设置（或首次向导）→ 选厂商 → 粘贴**你自己的** Key → 点「拉取模型列表」看三组模型分类并自动预选 → 「测试连接」→ 开始用 |
+| 看工程细节 | 设置 → 「工程数据（默认隐藏）」打开，解题页才显示每步 Markdown 原文、`@check` 结果、知识点与日期；默认界面完全干净 |
+
+**关键数字（2026-12-20 最后一次构建）**
+
+- `math-agent.html`：230,404 字节；`dist/index.html`：230.40 kB（gzip 79.33 kB），两者哈希一致。
+- `npm run typecheck`：通过。
+- `npm test`：**92 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
+- `npm run e2e`（真实 Edge headless + CDP，`file://`）：**56 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
+- 产物正则扫描 `sk-…` / `AIza…`：0 命中；仓库与 HTML 中没有任何 API Key。
+
+---
+
+## 2. 交付物与目录
+
+```text
+数学解题Agent/
+├─ math-agent.html                  # ★ 交付成品：发给同学/双击打开的单文件 HTML（由 npm run pack 生成）
+├─ dist/index.html                  # vite 构建产物（与 math-agent.html 内容一致）
+├─ 01-开发方案与可行性评估.md        # 方案 v2.3；§15 是本次交接写进去的“当前工程进度”
+├─ HANDOVER.md                      # 本文件
+├─ README.md                        # 面向学生/家长的使用说明 + 开发者命令/目录
+├─ PROGRESS.md                      # 更细的进度/验证记录/已知限制/续做顺序（与本文件互补）
+├─ docs/providers-matrix.md         # 2026-12-20 开发机历史探测记录（界面不显示、不用于限制厂商）
+├─ package.json / package-lock.json # 脚本：dev / build / preview / typecheck / test / pack / e2e
+├─ index.html / vite.config.ts / tsconfig.json
+├─ scripts/
+│  ├─ selftest.ts                   # Node 本地自测（92 项；esbuild 打包后跑）
+│  ├─ e2e-edge.mjs                  # 真实 Edge headless + CDP 端到端冒烟（56 项，自行启动/关闭浏览器）
+│  ├─ e2e-seed.ts                   # E2E 用的历史记录种子生成
+│  └─ pack.mjs                      # dist/index.html → math-agent.html
+└─ src/
+   ├─ main.tsx / styles.css         # 入口、设计系统与全部页面样式
+   ├─ contracts.ts                  # 全部契约：OCR / Problem / 图元 / 脚本 AST / 厂商 / 配置
+   ├─ time.ts                       # 学制、日期、已学知识过滤（allowedKnowledge 等）
+   ├─ store.ts                      # localStorage 持久化 + 内置示例脚本 DEMO_MD / DEMO_MD_2
+   ├─ ai/
+   │  ├─ client.ts                  # fetch 直连：OpenAI 兼容 + Anthropic Messages、错误归因、listModels、probeText
+   │  ├─ freePool.ts                # 随缘选厂：洗牌 → 有 Key 才 probe → 失败换家 → 24h 缓存 → lastGoodProvider
+   │  ├─ modelFit.ts                # 拉取模型后的分类（识图+推理 / 仅文字推理 / 不支持）与推荐
+   │  ├─ prompts.ts                 # 识别 / 规划 / 讲解 / 复核 / 修复 提示词（解题提示词含命名与配色要求）
+   │  └─ pipeline.ts                # gate 准入闸门、路由、识别、解题、修复循环
+   ├─ script/
+   │  ├─ md.ts                      # MathScript-MD 解析器（带行号错误；每步原文写入 Step.raw）
+   │  └─ verify.ts                  # 独立校验器 + @check 表达式求值 + 数值结论强制复算
+   ├─ input/image.ts                # 读图、等比压缩、本地清晰度预检、净化视图
+   ├─ render/
+   │  ├─ scene.ts                   # FigureSpec→场景（解析裁剪射线/直线）；每角固定颜色 angleColorMap
+   │  ├─ geometry.ts                # 角平分线方向、角平分线上取点、中点、两直线交点、射线/直线画布裁剪
+   │  └─ motion.ts                  # ## 运动 公式引擎：evalFormula/evalMotion/motionTrail/validateMotion
+   ├─ data/
+   │  ├─ kb.ts                      # 知识库（learnedFrom / verified / 定义 / 前备）
+   │  ├─ providers.json             # 厂商名称/协议/Base URL/免费额度池（不含任何实测或直连标记）
+   │  ├─ gate-rules.json            # 本地闸门规则
+   │  └─ gate-set.json              # 65 条闸门测试集（数学 25 / 非数学 30 / 边界 10）
+   └─ ui/
+      ├─ App.tsx                    # 全部界面与流程（首页/预览/重拍/拒绝/确认/播放/向导/KeySheet/设置/历史/文件夹）
+      ├─ Figure.tsx                 # 画板 SVG（给定/推导/@ghost 层、按内容收紧 viewBox、按角着色）
+      ├─ mathText.tsx               # 轻量 $…$ 排版（\frac、上下标、常用符号；无 KaTeX）
+      └─ exportLongImage.ts         # 导出步骤长图：SVG 冻结 + Canvas 2D 重排 → PNG
+```
+
+> `.tmp/` 是测试/截图的临时目录（`selftest.mjs`、E2E 下载的 PNG、Edge 临时 profile 等），可随时删；E2E 结束会自行清理它启动的 Edge。
+
+---
+
+## 3. 需求口径（按用户最终确认，优先于旧版方案）
+
+### 3.1 产品形态与边界
+
+- 纯静态**单个 HTML**，同学互传、`file://` 双击打开；**没有服务器、中继、Worker、云函数、托管、公开链接、统计脚本、第三方运行时 CDN**。
+- **没有共享 Key / 免费免 Key**：每个用户自己选厂商、填自己的 Key；Key 只存在本机浏览器；`math-agent.html` 与源码里不含任何 Key。
+- **不做错题本**；本机历史最多 50 条，可清空。
+- 用户明确否决且不得再引入：中继 / 共享 Key / RPA / 公开链接 / 托管；以及任何“免 Key 调模型”的做法。
+
+### 3.2 首页与厂商/模型选择
+
+- 首页收成一页纸（780px）：四个入口（拍照 / 相册 / 文件夹 / 手动输入，拖拽与 `Ctrl+V` 也支持）＋「看示例题」「看非数学题拦截」。
+- 首次向导：
+  - 首卡「免费额度厂商 · 不用填任何东西」→ 零填写直接进首页（首页胶囊「免费额度 · 随缘」）。
+  - 厂商卡片**只显示厂商名称**，不写任何“实测可/不可直连、跨域、推荐”等本机环境结论；`providers.json` 也没有 `browserCorsFile / hint / freeTierHint / vision` 字段。
+  - 填 Key → 点「拉取模型列表」后：
+    - 成功：显示三组——「识图 + 推理 · 支持本 Agent 全流程」「仅文字推理 · 部分支持」「不支持当前 Agent」，自动预选识图/推理模型，可点「设为识图 / 设为推理」；没有视觉模型时明确提示拍照识别会失败。
+    - 失败：按错误类型说明这一次遇到的问题（CORS/网络/Base URL、401/403、404、429、超时、空列表）并给排查办法，明确“不代表别家或别的网络也不行”；仍可手填模型名。
+    - 分类是 `modelFit.ts` 的名称启发式，界面已注明以厂商文档和「测试连接」为准。
+  - `KeySheet`（随缘模式点到没 Key 的厂商时弹出）与设置面板共用同一套拉取诊断。
+- 随缘模式：`freeQuota.pool = ["seed","glm","qwen","gemini"]`，洗牌、有 Key 才 probe（1.5s）、失败换下一家并缓存 24h、`lastGoodProvider` 优先；**无 Key 不发任何请求**。
+- 设置里仍保留：运行模式、厂商/Key/Base URL/模型、仅本次会话保存、**工程数据开关（默认关）**、学习进度与日期（入学年份 + 开发者模拟日期）、本机用量、清除本机数据、重新看向导。
+
+### 3.3 输入、闸门、重拍、净化
+
+- 入口：`<input type="file" accept="image/*" capture="environment">`、普通选图、`webkitdirectory` 文件夹列表弹层、拖拽、粘贴、手动输入。`getUserMedia` / `showDirectoryPicker` 可用时才启用，否则回退。
+- 本地清晰度预检：软提示 `[重拍] [仍然使用]`，可坚持使用。
+- 模型返回后 `gate()` 优先级：**非数学拒绝 > 看不清重拍 > 放行**；重拍页没有“继续解题”，不进历史；非数学题拒绝页不展示解题内容。
+- 图例净化：模型输出 `source: printed | handwritten | uncertain`；只有 `printed` 进 `FigureSpec` 与纯白矢量重绘；手写进 `ignoredInk[]`，`possiblyCondition` 可在确认页“设为条件”；净化视图作为第二张图送模型；确认页主展示重绘图、原图折叠。
+- 学制/知识范围：`enrollYear=2020`，`PRIMARY_YEARS=6`，2026-12-20 为初一上；知识带 `learnedFrom`/`verified`；当前开放 47 条（模拟 2026-12-23 → 48 条，余补角开放）。
+
+### 3.4 数学脚本与校验（MathScript-MD）
+
+- 语法：`#` 标题、`@meta`、`## 思路`、`@ghost`、`## 步骤`、`### S1` 起递增、`∵ refs | 理由`、`@focus cond=… fig=…`、`∴ 结论`、`@fig …`、`@check ID | let …; expect …`、`@qed`。
+- 校验器错误码：`E_SYNTAX / E_REF_MISSING / E_REF_BAD / E_REF_ORDER / E_FIG_MISSING / E_UNKNOWN_KNOWLEDGE / E_OUT_OF_SCOPE_KNOWLEDGE / E_FOCUS_MISSING(warn) / E_FOCUS_INCOMPLETE / E_SYSTEM_FORBIDDEN_TOOL / E_FORBIDDEN_TERM / E_FIG_BAD_OP / E_GIVEN_UNTRACEABLE / E_CHECK_MISSING / E_CHECK_FAILED / E_GHOST_DATA / E_STEP_EMPTY(warn) / E_GHOST_OP(warn)`（以 `src/script/verify.ts` 为准）。
+- 数值结论强制 `@check`；`evalExpr` 支持 `+ - * / ^ ( ) abs()` 与已赋值变量。
+- 数理系统禁止任何 `@fig` / `@ghost` 画图工具（`E_SYSTEM_FORBIDDEN_TOOL`）。
+- `Step.raw`：解析器保存每步 Markdown 原文（`### S#` 到下一步/下一个 `##` 之前），供工程模式显示。
+- **`## 运动`（动态几何）**：写在 `## 步骤` 之前：
+  ```text
+  ## 运动
+  @time 0..12 step=0.05 unit=s
+  @param v=6
+  @move point C x="300 + 420*cos(v*t)" y="600 - 420*sin(v*t)" label="C"
+  @move segment OC from="O" to="C"
+  @move angle AOC at="O" from="A" to="C"
+  ```
+  坐标与画布 viewBox 同一套单位（x∈[0,1000] 向右、y∈[0,760] 向下）；公式变量为 `t` 与 `@param`，函数支持 `+ - * / ^ ( )`、`sin cos tan`（角度制）、`asin acos atan sqrt abs min max pow floor ceil round log ln exp`、`pi/e`。`@move point` 是动点坐标公式；`@move segment` / `@move angle` 引用动点或原图静态点名字，角在任意 t 的度数由坐标自动算出。校验器：`E_MOTION_BAD`（公式错/未知变量/引用不存在的点/跑出画布太远）、数理系统写 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`；parser 对缺 `@time`、缺字段、未知指令报 `E_SYNTAX`。**只有动态题（存在 `## 运动`）才显示图下的「▶ 动态演示 + 时间滑块 + t 值」。**
+
+### 3.5 解题页 UI（参考用户手绘草稿，当前最终形态）
+
+- 一页纸，780px 宽，**从上到下：题目 → 图 → 推导过程**；无卡片框、无阴影、无标签堆叠、无大按钮。
+- 顶部只有：左边系统名（角度系统 / 线段系统 / 数理系统），右边文字解法切换（如「整体法 / 设元法」，当前项下划线 `.sol-btn`）。
+- 题目：不列 C1/C2/C3；当前步骤用到的条件在题干原话上用黄色荧光笔高亮，之前用过的留浅黄下划线。`∵` 里的条件直接抄原题（`quote || text`）并用黄色高亮。
+- 图：直接画在纸面上，无边框/标题栏；SVG `viewBox` 按点的范围收紧（最小 520×480），桌面高 430px、手机 ≤350px；点名 34、数值 28 视图单位。**几何精度**：射线/直线用解析裁剪（`clipRayToBox/clipLineToBox`）落到画布边界；角平分线方向 = 两边单位方向之和（与边长比例无关）；中点/两直线交点解析求解；`DEMO_OCR` 按 1000×760 画布精确标定（∠AOB=90°，OC=52°，OM=26°，ON=71°），OM/ON 严格平分。**每个角固定一种颜色**（`angleColorMap`：先给会被 `@fig` 新画/标注的结论角，再给原图已知角；跨解法一致，同一角的弧/角名/度数/脉冲同色）；实线弧 = 已知、虚线弧 = 推导新增；琥珀色 = 本步聚焦条件或图形。图下只有很小的文字链接「看原图 / 从头再看」。
+- **动态题**：`## 运动` 的公式由 `render/motion.ts` 在 `motionT` 时刻求值；`Figure` 叠加蓝色动点/动态线段、橙红动态角弧和实时度数标签（如 `∠AOC = 48.0°`），同 id 的静态点/标签会被动点覆盖；viewBox 包含 24 段运动轨迹采样。`SolveView` 在有动态时于图下显示紧凑时间条：`▶ 动态演示 / ⏸ 暂停` + 时间滑块 + `t = 8.00 s`；播放用 `requestAnimationFrame` 连续推进并循环（全段约 `span×600ms`，限制 3–12s），拖动滑块停止播放并按该 t 立即求值；切换解法重置到 `t = min`；导出长图按当前 t 渲染。首页「看动态演示」使用 `DEMO_MOTION_OCR/MD/PROBLEM`（OC 从 OA 以 6°/s 旋转，`x=300+420cos(6t)`、`y=600−420sin(6t)`，答 t=8 时 48°）。
+- 思路阶段：灰色虚线层（只表达方向关系，校验器禁止真实数字/结论）＋一行思路旁白（没有 `code` 操作标签）。
+- 推导：**不是卡片**，每步 = 左侧圆圈编号 `.step-num` + 右侧 `∵` / `∴` 行；未走到的步骤是纯空白占位（桌面 142px / 手机 126px），不会一块一块往下冒；当前步分片渐显（`.rv`，`stepReveal` 0.18s / 间隔 45ms；`prefers-reduced-motion` 下自动极短）。
+- 引用与证据：`∵` 里的条件黄底 `.cond-ref`（当前 `.on` 加深）；引用前面步骤 `第 N 步` 浅蓝 `.step-ref`（当前 `.on` 加深），同时被引用的已完成步骤结论铺浅蓝底、标「本步依据」（`.linked`）。**证据高亮统一用蓝色，不用红色/橙红（避免像“错误”）。**
+- 角命名：`∠BON / ∠CON / ∠MON` 或 α、β；示例、提示词里不再拿“一块 / 另一块 / 一半+一半 / 整体一块”当名字。
+- 翻页：左右两个圆形按钮 `.pager-btn.prev/.next`（← / →）＋底部圆点进度 `.pager-dot`（看过 `.solid` 实心、没看过 `.hollow` 空心、当前带浅环、可点击跳步）；`.pager` 吸在视口底部；键盘 ← / → 同步可用（输入框 / 抽屉 / 设置 / 向导内不拦截）。自动播放、倍速、滑块、成排按钮已全部移除。
+- **默认不显示任何工程数据和反馈**：没有复算通过、校验状态、知识点清单、日期/已学范围、@check、图上新增 ops。
+- 设置 → 「工程数据（默认隐藏）」勾选（`AppConfig.engineering`，持久化在 `mathagent.cfg.v1`）后，解题页才出现：
+  - 知识点与知识范围（`今天 / 学段 / 已学 N 条 / meta.knowledge id 与名称`）；
+  - 每个 `@check` 的算式、通过/失败、`lhs=… rhs=…`；
+  - 每步 `Markdown 原文 · Sx` 代码块（`Step.raw`）；
+  - 底部「工程模式 · 日期 · 已学 N 条 · 校验通过/未通过（X 处 @check，Y 条提示）」。
+- 导出长图（`exportLongImage.ts`）：纯 Canvas 2D + 冻结终态 SVG，无第三方库；默认只含题目、图、步骤、答、简洁页脚，**不含**复算、图上新增 ops、日期、已学范围；仅工程模式打开时附带 `@check` 与工程标记。文件名 `数学解题-YYYY-MM-DD-解法人名.png`。另有 `@media print` 样式（隐藏翻页条、操作链接等）。
+- 历史：本机最近 50 条，抽屉可恢复、可清空。
+
+### 3.6 数据与 localStorage
+
+| Key | 内容 |
+|---|---|
+| `mathagent.cfg.v1` | `AppConfig`：`onboarded / mode / providerId / apiKey / baseUrl / visionModel / reasoningModel / sessionOnly / engineering / freePool / lastGoodProvider / triedProviders / keys / baseUrls / models` |
+| `mathagent.progress.v1` | `{ enrollYear, dateOverride, geometryAllLearned }` |
+| `mathagent.usage.v1` | `{ input, output, calls, byProvider }`（本机粗估用量） |
+| `mathagent.history.v1` | 最多 50 条 `HistoryItem`（含 `problem` 与未通过校验的解法会被剔除后的 `solutions`） |
+| `mathagent.sessionkeys.v1` | 仅 sessionStorage：勾「仅本次会话保存」时的 Key |
+
+> 目前会话级 Key 实现是“整个 `keys` 对象与 `apiKey` 一起进 sessionStorage”，`sessionOnly` 字段也会持久化；若以后改 Key 存储，注意同步 `loadCfg/saveCfg`。
+
+---
+
+## 4. 已验证 vs 未验证
+
+### 4.1 已验证（离线可复现）
+
+- **自测 92 项**：知识日期/学制、示例脚本解析与校验、每步 Markdown 原文保留、表达式求值、校验器负例全部错误码、闸门逻辑、65 条闸门测试集、OCR→Problem、模型分类/推荐（含 `deepseek-v3` 纯文字、`qwen-vl-ocr` 识图、`gpt-4o-realtime-preview` 不支持、空列表等）；**`[8]` 几何精度与动态公式**：示例图 OM/ON 严格平分（误差 <1e-3°）、角平分线方向=单位方向之和且不受边长影响、中点/两直线交点解析精确、射线裁剪到边界、公式求值（角度制三角/优先级/幂右结合/未知量报错）、动态示例解析/校验、`t=8` 时 C=(581.03,287.88)、线段 OC 端点同步、∠AOC=48.0°、`t=5/12` 得 30°/72°、轨迹采样 25 点、未知变量 `E_MOTION_BAD`、数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`、缺 `@time` 报错。
+- **真实 Edge E2E 56 项**（`scripts/e2e-edge.mjs`，headless + CDP，`file://` 打开 `dist/index.html`，使用临时 profile）：
+  - 首次向导厂商卡片只写名称（无“实测/直连/跨域/本机”等字样）→ 免费额度零填写进首页 → 配置写入 → 刷新持久化；
+  - **动态演示**：`看动态演示` → 出现 `.motion-bar` 与时间条；`t=0` 时动点 C、线段 OC、`∠AOC = 0.0°`；把滑块设为 t=8 后 C 坐标 `(581.03, 287.88)`、`∠AOC = 48.0°`、线段 OC 端点与 C 同步；点「动态演示」后 t 连续递增、暂停后停住；返回首页；
+  - 示例：`@ghost` 只有方向无真实数字；默认界面无任何工程数据/校验反馈；5 个步骤空位预占位；分片渐显动画（`stepReveal` 0.18s）；`∵` 原题条件高亮；圆点 1 实 4 空 → 键盘 →/← → 按钮翻页 → 点最后圆点直达末步；证据引用高亮与「本步依据」；图框 430、viewBox 收紧；∠MON 弧/角名/45°/脉冲同为绿色且各角颜色互异；左右翻页按钮 + 末步禁用；切换解法二（`.sol-btn`）与解法二配色/命名；导出 PNG；
+  - 设置：模拟日期改知识范围 47→48；**工程数据开关打开 → 出现 `.eng-pre`（`### S1`、`@check`）、`@check` 明细（复算通过 + `lhs=`）、工程模式/校验通过/已学范围；关闭后全部消失且配置持久化**；
+  - 非数学题拒绝页；历史注入→恢复→清空；上传图片预览（清晰度提示）；无 Key 弹 `KeySheet` 且零外部请求；用页面内假 `fetch` 模拟拉取模型成功（三组分类 + 自动预选 `glm-4v-plus` / `glm-4-plus`）与失败（跨域/网络/Base URL 排查 + “不代表别家”）；全程未访问真实厂商、0 控制台异常。
+- 截图目视：桌面 1280×900 与手机 390×844 下解题页、工程模式、首页、设置均无横向溢出；默认导出长图为 900×1548 PNG，无工程字样。
+
+### 4.2 未验证 / 已知限制
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 真实模型完整链路（识别→核对→解题→复核→修复循环） | **未实测** | 没有真实 API Key。接 Key 后建议先用清晰数学题走一遍全流程。 |
+| 重拍页（`retake`） | 未在浏览器实测 | 只有真实模型返回 `legibility/figureLegibility=unreadable` 或 `partial + 缺关键项` 才可达；`gate()` 已由自测覆盖。用故意拍糊的照片验证：无“继续解题”、不进历史、重拍只重跑 P1。 |
+| `KeySheet` 真实“保存 Key → 测试 → 自动续跑刚才那张图” | 只测到弹出、零请求、假 fetch | 有真实 Key 后验证最终 `doRecognize/doSolve` 恢复。 |
+| 真实模型的净化视图 / 手写“设为条件” | 未实测 | 需要模型输出 `source: handwritten` 且 `possiblyCondition` 的输入。 |
+| 各厂商/各模型连通性与识图能力 | 因人因时因网络而异 | 界面不写死；由用户拉取模型 +「测试连接」当场验证。`docs/providers-matrix.md` 仅历史记录。 |
+| 模型分类规则 `modelFit.ts` | 名称启发式 | 新模型命名可能误分；在 `src/ai/modelFit.ts` 补充规则并同步 `selftest.ts` 第 [7] 节。 |
+| 文件夹选择弹层（系统文件框）/ 拖拽 / 粘贴 | 代码路径已有，未自动化真机点选 | 普通 `<input type=file>` 上传已实测；建议手动点一遍文件夹与粘贴截图。 |
+| 手机真机 | 未测 | 仅 CDP 模拟 390×844 视口与触控；iOS Safari / Android 对 `file://` 行为可能不同。 |
+| 自动播放 | 已按用户要求移除 | 现在只有手动翻页（按钮 / 键盘 / 点圆点）。 |
+| 真实 Edge 之外的浏览器 | 未测 | 目标 Chrome / Edge；其他 Chromium 内核应接近。 |
+| 导出长图字体 | 依赖本机字体 | 使用 `Microsoft YaHei / PingFang SC / Noto Sans SC` 等，缺字体时回退到默认无衬线。 |
+
+---
+
+## 5. 拿到真实 API Key 后的验收清单（按顺序）
+
+1. 打开 `math-agent.html` → 设置 → 厂商选一家（或首次向导直接选）→ 粘贴 Key。
+2. 点「拉取模型列表」：
+   - 若失败：看报告里的具体原因（Key 权限 / Base URL / 跨域与网络），换网络或换一家再试；也可直接手填模型名。
+   - 若成功：确认三组分类符合预期；识图模型必须从「识图 + 推理」组选（或手填控制台确认支持图片的模型）；推理模型可同可异。
+3. 点「测试连接」→ 成功再开始。
+4. 用一张清晰印刷数学题照片走完：识别 → 若有手写涂画看净化 → 核对 → 解题 → 翻页。
+   - 控制台（F12）应无异常；检查 `OcrPayload` 字段是否齐全（`legibility`、`figureLegibility`、`missingParts`、`elements[].source`、`possiblyCondition`、`figureSpec`、`mathText`）。
+   - 看生成的 MathScript-MD 是否通过 `verifyScript`；修复回灌是否在 2 轮内收敛；校验失败解法是否被隐藏。
+   - 看角度/线段画板颜色是否按角区分、度数标签同色；数理系统不应有任何画图指令。
+5. 异常样本：故意拍糊的数学题（重拍页）、纯手写题、带草稿的印刷题、语文/英语题（拒绝页）、要求用余补角的题（当前日期 2026-12-20 应被范围层拦，模拟日期改到 2026-12-23 才开放）。
+6. 回到设置：打开「工程数据」确认每步 Markdown 原文、`@check` 结果、知识点范围显示正常；关闭后界面恢复干净；导出长图默认与工程模式各看一次。
+
+---
+
+## 6. 二次开发入口
+
+- **改知识 / 开放日期**：`src/data/kb.ts`（`learnedFrom`、`verified`、`enabled`）；改后看 `selftest` 对条数/日期的断言（当前 2026-12-20 → 47 条，2026-12-23 → 48 条）。
+- **改厂商 / Base URL / 随缘池**：`src/data/providers.json` 与 `contracts.ts` 的 `ProviderDef`。**不要把某台机器的“实测可/不可直连”写回界面或数据**；界面只显示 `displayName`。默认可直连/不可直连由用户当场拉取和测试决定。
+- **改模型分类规则**：`src/ai/modelFit.ts`（`classifyModel` / `recommendModels` / 正则）+ `scripts/selftest.ts` 第 [7] 节。
+- **改提示词**：`src/ai/prompts.ts`（命名/配色要求、MathScript-MD 硬性要求）；改完跑 `npm test` 与真实 Key 样例。
+- **改脚本语法/校验**：`src/script/md.ts`（解析、`Step.raw`）、`src/script/verify.ts`（错误码、`@check`）；`src/data/gate-set.json` 只管准入闸门。
+- **改界面/流程**：`src/ui/App.tsx`（`Onboarding`、`KeySheet`、`Settings`、`SolveView`）；样式集中在 `src/styles.css`（文末“阅读页重做”一节覆盖了早期卡片式规则；早期未用规则可以后续清理但当前无功能影响）。
+- **改长图导出**：`src/ui/exportLongImage.ts`（`freezeSvg` + Canvas 两遍布局；`engineering` 控制是否带 `@check` / 工程标记）。
+- **改画板**：`src/render/scene.ts`（场景、`angleColorMap`）、`src/render/geometry.ts`（角平分线/中点/交点/裁剪）、`src/ui/Figure.tsx`（SVG 渲染、viewBox 收紧、动态层；`--fig-h` 控制高度）。
+- **改动态几何 / 动画**：`src/script/md.ts`（`## 运动` 解析 `@time/@param/@move`）、`src/render/motion.ts`（公式求值、`evalMotion`、`motionTrail`、`validateMotion`）、`src/script/verify.ts`（`E_MOTION_BAD` / 数理禁用）、`SolveView` 的 `motionT/motionPlaying` 与 `.motion-bar`、`DEMO_MOTION_*`；修改语法时同步 `prompts.ts` 的示例与 `selftest.ts` `[8]`。
+- **改工程模式展示**：`SolveView` 中的 `engineering` 条件渲染、设置里的 `input[data-eng]` 开关、`Step.raw`。
+
+---
+
+## 7. 必须坚守的约束（勿回退）
+
+1. **不做**中继 / Worker / 云函数 / 后端 / 托管 / 公开链接 / 共享 Key / RPA / 免 Key 调用。
+2. **不做**错题本、账号系统、埋点统计、第三方运行时 CDN。
+3. **UI 里不写开发机环境实测结论**（不写“某厂商可直连 / 直连受限 / 实测 2026-12-20”等）；只写厂商名称；连通性与模型可用性由用户当场拉取与测试。
+4. **默认界面不出现工程数据与工程反馈**（复算通过、校验状态、知识点、日期/已学范围、Markdown、`@fig` ops 等）；只能藏在设置 →「工程数据」开关之后。导出长图默认同样干净。
+5. **不超纲**：只能用 `allowedKnowledge(today, enrollYear)` 里的知识；未到 `learnedFrom` 日期或未校对条目不开放。
+6. **无 Key 不发任何请求**；免费额度不能免 Key。
+7. **数理系统禁止任何画图工具**；有原图必须按原图构型重绘。
+8. **每步 `∵` 的条件要抄原题原话（不出现 C1/C2 给用户看），引用前一步时要高亮证据**；答案角命名用 ∠XYZ / α β，不用“一块/一半/整体”当名字。
+
+---
+
+## 8. 常见问题排查
+
+| 现象 | 处理 |
+|---|---|
+| `npm test` 找不到 esbuild / `.tmp` 写入失败 | 先 `npm install`；`test` 脚本会把 `scripts/selftest.ts` 用 esbuild 打包到 `.tmp/selftest.mjs`。 |
+| `npm run e2e` 报 CDP 未就绪 | 端口 9333 被占用时设 `E2E_PORT`；找不到浏览器设 `EDGE_PATH` 指向 `msedge.exe` / `chrome.exe`；脚本会自行启动和结束 headless Edge。 |
+| 真实浏览器里 `file://` 下没有相机/文件夹选择 | 正常，自动回退到 `<input capture>` / `<input webkitdirectory>` 列表弹层；`getUserMedia` 与 `showDirectoryPicker` 仅在可用时启用。 |
+| 点「拉取模型列表」报跨域/网络 | 看报告里的排查建议；不同网络/浏览器结果不同，换网络或换一家；Base URL 是否少了/多了 `/v1`；也可手填模型名。 |
+| 模型拉到了但拍照识别失败 | 「识图模型」必须是支持图片输入的视觉模型（报告里的第一组）；纯文字模型只能当推理模型。 |
+| 想验证导出长图但不调 AI | 首页「看示例题」→ 点最后一个圆点 → 导出长图（全程不耗额度）。 |
+| 想回到干净界面 | 设置 → 取消「工程数据」；或清除全部本机数据/重新看向导。 |
+
+---
+
+## 9. 本次迭代纪要（按时间）
+
+1. 按方案 v2.3 完成全部源码、导出长图、自测 54 项与真实 Edge 冒烟 30 项。
+2. 厂商 CORS 实测后一度把随缘池缩到 GLM/千问并给卡片加“可直连/受限”标签——**后来按用户要求已撤回**（界面只写厂商名称、池恢复四项、数据字段删除）。
+3. 布局：三块竖排 → 合并成一张连续页；去掉 C1/C2 清单，题干内联高亮。
+4. 图放大 + 按内容收紧 viewBox；每个角固定一色，弧/角名/度数同色；示例命名改为 ∠AOC / ∠BOC / ∠MOC / ∠CON / ∠MON。
+5. 键盘 ←/→、步骤预占位 + 分片渐显、`∵` 抄原题并高亮、引用前步高亮并标「本步依据」。
+6. 拉取模型后的诊断报告与三组分类；`modelFit.ts`。
+7. **整页按手绘草稿重做**：一页纸、无卡片框、黄底高亮与彩色线、左右圆形翻页按钮、底部圆点进度（实心=看过/空心=没看过）；移除自动播放/倍速/滑块/大按钮；首页同步收简。
+8. **工程数据和工程反馈默认隐藏**，设置新增「工程数据」开关（每步 Markdown 原文 + `@check` 明细 + 校验/知识点/日期）；导出长图默认同步去工程内容；`Step.raw`。
+9. **渲染几何精度 + 动态公式动画**：`geometry.ts`（解析裁剪、角平分线单位向量和、交点/中点）与示例坐标精确标定；`## 运动`（`@time/@param/@move point|segment|angle`）公式引擎 `motion.ts`、校验器运动检查、`Figure` 动态层与实时角度标签、`SolveView` 时间条（动态演示/滑块/t）、首页「看动态演示」、prompts 增补动态题与比例要求；自测 92、E2E 56。
+
+— 完 —

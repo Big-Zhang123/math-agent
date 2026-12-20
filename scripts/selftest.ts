@@ -1,0 +1,234 @@
+// 本地自测：不调用 AI、不需要浏览器。用 esbuild 打包后在 Node 运行：
+//   npx esbuild scripts/selftest.ts --bundle --platform=node --format=esm --outfile=.tmp/selftest.mjs && node .tmp/selftest.mjs
+import { DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM } from '../src/store';
+import { parseScript } from '../src/script/md';
+import { verifyScript, runChecks, evalExpr } from '../src/script/verify';
+import { sceneIdsFor, sceneFromSpec, angleDeg } from '../src/render/scene';
+import { evalFormula, evalMotion, motionEnv, motionTrail, validateMotion } from '../src/render/motion';
+import { angleBisectorPoint, lineThroughIntersection, clipRayToBox, angleBisectorDir, midpoint } from '../src/render/geometry';
+import { allowedKnowledge, getGradeInfo, shiftDate } from '../src/time';
+import { gate, analyzeText, buildProblem } from '../src/ai/pipeline';
+import { classifyModel, buildModelReport, recommendModels } from '../src/ai/modelFit';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const root = resolve(__dirname, '..');
+let pass = 0, fail = 0;
+function check(name: string, cond: boolean, extra = '') {
+  if (cond) { pass++; console.log(`  ok   ${name}`); }
+  else { fail++; console.log(`  FAIL ${name} ${extra}`); }
+}
+
+console.log('\n[1] 知识范围 / 日期');
+const today = '2026-12-20';
+const allowed = allowedKnowledge(today, 2020);
+const ids = new Set(allowed.map(k => k.id));
+check('2026-12-20 已学 M_DOUBLE_BISECTOR', ids.has('M_DOUBLE_BISECTOR'));
+check('2026-12-20 双中点已学', ids.has('M_DOUBLE_MIDPOINT'));
+check('2026-12-20 余补角未开放', !ids.has('K_ANGLE_COMPLEMENT'));
+check('2026-12-23 余补角开放', allowedKnowledge('2026-12-23', 2020).some(k => k.id === 'K_ANGLE_COMPLEMENT'));
+check('2026-12-16 双角平分线未开放', !allowedKnowledge('2026-12-16', 2020).some(k => k.id === 'M_DOUBLE_BISECTOR'));
+check('date shift enrollYear 2021', shiftDate('2026-12-31', 2021) === '2027-12-31', shiftDate('2026-12-31', 2021));
+check('入学 2020 在 2026-12-20 是初一上', getGradeInfo(new Date('2026-12-20T12:00:00'), 2020).label === '初一上');
+check('入学 2020 在 2027-03-01 是初一下', getGradeInfo(new Date('2027-03-01T12:00:00'), 2020).label === '初一下');
+check('入学 2020 在 2027-12-20 是初二上', getGradeInfo(new Date('2027-12-20T12:00:00'), 2020).label === '初二上');
+
+console.log('\n[2] 内置示例脚本解析 + 校验 + 复算');
+const scene = sceneIdsFor(DEMO_OCR.figureSpec);
+for (const [label, md] of [['DEMO_MD', DEMO_MD], ['DEMO_MD_2', DEMO_MD_2]] as const) {
+  const script = parseScript(md);
+  const v = verifyScript(script, DEMO_PROBLEM, { allowedIds: ids, sceneIds: scene, system: 'angle' });
+  check(`${label} 解析无语法错误`, script.errors.length === 0, JSON.stringify(script.errors));
+  check(`${label} 校验通过`, v.ok, v.issues.filter(i => i.level === 'error').map(i => i.msg).join(' | '));
+  check(`${label} @check 全部通过（${v.checks.length}）`, v.checks.length > 0 && v.checks.every(c => c.ok), JSON.stringify(v.checks));
+  check(`${label} 有 @ghost`, script.ghosts.length > 0);
+  check(`${label} 步骤从 S1 递增`, script.steps.every((s, i) => s.sid === `S${i + 1}`), script.steps.map(s => s.sid).join(','));
+  check(`${label} 每步保留 Markdown 原文（从 ### S# 开始，不串步）`, script.steps.every((s, i) => (s.raw ?? '').startsWith(`### S${i + 1}`) && !(s.raw ?? '').includes('\n### S')), script.steps.map(s => (s.raw ?? '').slice(0, 10)).join(' | '));
+}
+check('示例一原文里保留 @check 行（供工程模式查看）', parseScript(DEMO_MD).steps.some(s => (s.raw ?? '').includes('@check')));
+check('示例二原文里保留 @fig 行（供工程模式查看）', parseScript(DEMO_MD_2).steps.some(s => (s.raw ?? '').includes('@fig')));
+
+console.log('\n[3] 校验器负例');
+const base = `# 解法 · 反例
+@meta group=x ease=1 knowledge=K_ANGLE_ADD case=- answer="x"
+## 思路
+@ghost G1 "把整体拆开" arc OA>OB "整体"
+## 步骤
+### S1
+∵ C1,K_ANGLE_ADD
+@focus cond=C1
+∴ ∠AOB = 90°。
+@check K1 | let AOB=90; expect AOB=90
+`;
+const neg = (name: string, md: string, code: string, system: 'angle' | 'segment' | 'number' = 'angle') => {
+  const s = parseScript(md);
+  const v = verifyScript(s, DEMO_PROBLEM, { allowedIds: ids, sceneIds: scene, system });
+  check(name, v.issues.some(i => i.level === 'error' && i.code === code), v.issues.map(i => `${i.code}:${i.msg}`).join(' | '));
+};
+check('正例基线通过', verifyScript(parseScript(base), DEMO_PROBLEM, { allowedIds: ids, sceneIds: scene, system: 'angle' }).ok);
+neg('超纲知识出现在 @meta', base.replace('knowledge=K_ANGLE_ADD', 'knowledge=K_ANGLE_COMPLEMENT'), 'E_OUT_OF_SCOPE_KNOWLEDGE');
+neg('超纲知识出现在 ∵', base.replace('∵ C1,K_ANGLE_ADD', '∵ C1,K_ANGLE_COMPLEMENT'), 'E_OUT_OF_SCOPE_KNOWLEDGE');
+neg('不存在的条件', base.replace('∵ C1,K_ANGLE_ADD', '∵ C9,K_ANGLE_ADD'), 'E_REF_MISSING');
+neg('@focus 漏掉 ∵ 的条件', base.replace('@focus cond=C1', '@focus cond=C2'), 'E_FOCUS_INCOMPLETE');
+neg('结论数值但缺 @check', base.replace('@check K1 | let AOB=90; expect AOB=90', ''), 'E_CHECK_MISSING');
+neg('@check 复算失败', base.replace('expect AOB=90', 'expect AOB=91'), 'E_CHECK_FAILED');
+neg('禁词', base.replace('∴ ∠AOB = 90°。', '∴ 由三角形内角和 ∠AOB = 90°。'), 'E_FORBIDDEN_TERM');
+neg('@ghost 旁白含真实数据', base.replace('把整体拆开', '∠AOB=90° 的两半'), 'E_GHOST_DATA');
+neg('数理系统禁止 @fig', base + '@fig arc arc_AOB text="90°" marks=1 tone=derived\n', 'E_SYSTEM_FORBIDDEN_TOOL', 'number');
+neg('@fig 目标不存在', base + '@fig pulse arc_NOPE\n', 'E_FIG_MISSING');
+neg('tone=given 数值无题目依据', base + '@fig label anchor=arc_AOB text="77°" tone=given\n', 'E_GIVEN_UNTRACEABLE');
+neg('步骤编号必须从 S1 开始', base.replace('### S1', '### S2'), 'E_SYNTAX');
+neg('@ghost 放在步骤下报错', base.replace('### S1', '@ghost G2 "x" arc OA>OB\n### S1'), 'E_SYNTAX');
+neg('引用不在本步之前的 S#', base.replace('@focus cond=C1', '@focus cond=C1,S1'), 'E_REF_ORDER');
+
+// 数理系统：不能出现 fig= 证据
+const numMd = `# 解法 · 数理
+@meta group=x ease=1 knowledge=K_LINEAR_EQ case=- answer="x=2"
+## 步骤
+### S1 :conclude
+∵ C1,K_LINEAR_EQ | 移项
+@focus cond=C1
+∴ $x = 2$。
+@check K1 | let x=2; expect x=2
+`;
+const nv = verifyScript(parseScript(numMd), DEMO_PROBLEM, { allowedIds: ids, sceneIds: scene, system: 'number' });
+check('数理系统纯文本步骤通过', nv.ok, nv.issues.map(i => i.msg).join(' | '));
+
+console.log('\n[4] 表达式求值器');
+check('四则+括号', evalExpr('(1+2)*3-4/2', {}) === 7);
+check('幂与 abs', evalExpr('2^3 + abs(-1.5)', {}) === 9.5);
+check('变量', evalExpr('a*b+c', { a: 2, b: 3, c: 1 }) === 7);
+let threw = false; try { evalExpr('1/0', {}); } catch { threw = true; }
+check('除以 0 抛错', threw);
+let threw2 = false; try { evalExpr('x+1', {}); } catch { threw2 = true; }
+check('未赋值变量抛错', threw2);
+
+console.log('\n[5] 数学题准入闸门');
+const lq = { hintLevel: 'none' as const, reasons: [], blurScore: 80, brightness: 200, longEdge: 1600 };
+const gMath = gate(DEMO_OCR, lq, 0, DEMO_OCR.stem);
+check('数学题 → pass', gMath.verdict === 'pass', JSON.stringify(gMath));
+const gChin = gate(DEMO_OCR_NOT_MATH, lq, 0, DEMO_OCR_NOT_MATH.stem);
+check('语文阅读理解 → reject/chinese', gChin.verdict === 'reject' && gChin.subject === 'chinese', JSON.stringify(gChin));
+const gBlur = gate({ ...DEMO_OCR, imageQuality: { blur: 'blurry', legibility: 'unreadable', reasons: ['关键数字看不清'], missingParts: ['∠AOB 的度数'] } }, lq, 0, DEMO_OCR.stem);
+check('数学但看不清 → retake（不是 reject）', gBlur.verdict === 'retake' && !!gBlur.retake, JSON.stringify(gBlur));
+const gBoth = gate({ ...DEMO_OCR_NOT_MATH, imageQuality: { legibility: 'unreadable', reasons: ['糊'], missingParts: [] } }, lq, 0, '');
+check('非数学 + 看不清 → 先 reject（非数学优先）', gBoth.verdict === 'reject', JSON.stringify(gBoth));
+const gPart = gate({ ...DEMO_OCR, imageQuality: { legibility: 'partial', missingParts: ['题目最后要求的问题'] } }, lq, 0, DEMO_OCR.stem);
+check('partial 且缺关键问题 → retake', gPart.verdict === 'retake', JSON.stringify(gPart));
+const gSmallNoIssue = gate({ ...DEMO_OCR, imageQuality: { blur: 'clear', legibility: 'readable', reasons: [], missingParts: [] } }, { ...lq, hintLevel: 'soft', reasons: ['照片偏暗'] }, 0, DEMO_OCR.stem);
+check('本地软提示不阻断 → pass', gSmallNoIssue.verdict === 'pass', JSON.stringify(gSmallNoIssue));
+const gEmpty = gate({ stem: '', isMathProblem: true, subject: 'math', subjectConfidence: 0.9 }, lq, 0, '');
+check('空内容 → reject', gEmpty.verdict === 'reject', JSON.stringify(gEmpty));
+
+// 65 条闸门测试集（数学 25 / 非数学 30 / 边界 10）：规则 mock → 见 scripts/gate-set.ts
+const gateSet = JSON.parse(readFileSync(resolve(root, 'src/data/gate-set.json'), 'utf8')) as Array<{ id: string; kind: 'math' | 'nonmath' | 'boundary'; label: string; stem: string; subject: string; isMathProblem: boolean; legibility?: string; expect: 'pass' | 'reject' | 'retake' }>;
+let fp = 0, fn = 0, okCount = 0;
+const misses: string[] = [];
+for (const t of gateSet) {
+  const ocr = {
+    stem: t.stem, subject: t.subject as never, isMathProblem: t.isMathProblem, subjectConfidence: 0.9,
+    subjectEvidence: [], imageQuality: { legibility: (t.legibility ?? 'readable') as never, missingParts: [] },
+  };
+  const g = gate(ocr, lq, 0, t.stem);
+  const got = g.verdict === 'pass' ? 'pass' : g.verdict === 'retake' ? 'retake' : 'reject';
+  const exp = t.expect === 'pass' ? 'pass' : t.expect === 'retake' ? 'retake' : 'reject';
+  if (got === exp) okCount++;
+  else {
+    misses.push(`${t.id} [${t.kind}] expected ${exp} got ${got} :: ${t.label}`);
+    if (exp === 'reject' && got !== 'retake') fp++; // 非数学被放行/误处理
+    if (exp === 'pass' && got !== 'pass') fn++;      // 数学被误杀
+  }
+}
+console.log(`  gate-set: ${okCount}/${gateSet.length} 一致；数学误杀 ${fn}；非数学误放行 ${fp}`);
+if (misses.length) console.log('  misses:\n   ' + misses.join('\n   '));
+check('gate-set 全部与预期一致', misses.length === 0);
+check('数学误杀 ≤ 2%', fn <= Math.ceil(gateSet.filter(t => t.expect === 'pass').length * 0.02));
+check('非数学误放行 = 0', fp === 0);
+
+console.log('\n[6] OCR → Problem 构建');
+const prob = buildProblem(DEMO_OCR);
+check('条件 5 条（4 已知 + 1 所求）', prob.conditions.length === 5, `${prob.conditions.length}`);
+check('路由为角度系统', prob.system === 'angle', prob.system);
+check('有图 → fromProblem', prob.hasFigure && prob.figureMode === 'fromProblem');
+check('无图路由数理', buildProblem({ stem: '解方程 2x+1=7', isMathProblem: true, subject: 'math', conditions: [{ id: 'C1', text: '2x+1=7', kind: 'ask', quote: '', source: 'text' }] }).system === 'number');
+
+console.log('\n[7] 拉取模型后的分类（支持 / 部分支持 / 不支持）');
+const sampleModels = ['glm-4v-plus', 'qwen-vl-max', 'glm-4-plus', 'deepseek-chat', 'deepseek-reasoner', 'text-embedding-3', 'cogview-4', 'whisper-1', 'gpt-4o-mini-tts'];
+const rep = buildModelReport(sampleModels);
+check('识图+推理 2 个（glm-4v-plus / qwen-vl-max）', rep.both.length === 2 && rep.both.every(m => m.vision), JSON.stringify(rep.both.map(m => m.id)));
+check('仅文字推理 3 个（glm-4-plus / deepseek-chat / deepseek-reasoner）', rep.text.length === 3 && rep.text.some(m => m.id === 'deepseek-reasoner'), JSON.stringify(rep.text.map(m => m.id)));
+check('不支持 4 个（向量 / 画图 / 语音）', rep.unsupported.length === 4 && rep.unsupported.some(m => m.id === 'text-embedding-3') && rep.unsupported.some(m => m.id === 'cogview-4'), JSON.stringify(rep.unsupported.map(m => m.id)));
+const rec = recommendModels(sampleModels);
+check('自动推荐：识图选视觉模型，推理选通用文字模型', rec.vision === 'glm-4v-plus' && rec.reasoning === 'glm-4-plus', JSON.stringify(rec));
+check('名称不含视觉标记的 deepseek-v3 归为纯文字', classifyModel('deepseek-v3').kind === 'text');
+check('qwen-vl-ocr 仍算识图模型', classifyModel('qwen-vl-ocr').kind === 'both');
+check('gpt-4o-realtime-preview（实时语音）归为不支持', classifyModel('gpt-4o-realtime-preview').kind === 'unsupported');
+const onlyText = recommendModels(['deepseek-chat']);
+check('只有文字模型时：识图为空、推理可用（页面会提示没有识图模型）', onlyText.vision === '' && onlyText.reasoning === 'deepseek-chat', JSON.stringify(onlyText));
+const emptyRep = buildModelReport([]);
+check('空列表分类全为 0（页面提示没拿到模型列表）', emptyRep.total === 0 && emptyRep.both.length === 0 && emptyRep.text.length === 0 && emptyRep.unsupported.length === 0);
+
+console.log('\n[8] 渲染几何精度与动态公式动画');
+// 8.1 示例图：按 1000×760 画布算出的精确坐标，角平分线与比例必须严格相等
+{
+  const sc = sceneFromSpec(DEMO_OCR.figureSpec);
+  const { O, A, B, C, M, N } = sc.pos;
+  const aAOB = angleDeg(A, O, B), aAOC = angleDeg(A, O, C), aMOC = angleDeg(M, O, C), aCON = angleDeg(C, O, N), aNOB = angleDeg(N, O, B);
+  check('示例图 ∠AOB 严格 = 90°', Math.abs(aAOB - 90) < 1e-3, aAOB.toFixed(4));
+  check('OM 严格平分 ∠AOC（∠MOC = ½∠AOC）', Math.abs(aMOC - aAOC / 2) < 1e-3, `AOC=${aAOC.toFixed(3)} MOC=${aMOC.toFixed(3)}`);
+  check('ON 严格平分 ∠BOC（∠CON = ∠NOB = ½∠BOC）', Math.abs(aCON - aNOB) < 1e-3 && Math.abs(aCON - (90 - aAOC) / 2) < 1e-3, `CON=${aCON.toFixed(3)} NOB=${aNOB.toFixed(3)}`);
+  const bis = angleBisectorPoint({ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }, 10);
+  check('角平分线方向 = 两边单位方向之和（45° 方向精确）', Math.abs(bis.x - Math.sqrt(50)) < 1e-9 && Math.abs(bis.y - Math.sqrt(50)) < 1e-9, JSON.stringify(bis));
+  const u1 = angleBisectorDir({ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 0, y: 8 });
+  check('角平分线不受边长比例影响（3-4-5 方向仍 45°）', Math.abs(Math.atan2(u1.y, u1.x) * 180 / Math.PI - 45) < 1e-9);
+  const mid = midpoint({ x: 1, y: 2 }, { x: 5, y: 8 });
+  check('中点坐标精确', mid.x === 3 && mid.y === 5);
+  const hit = lineThroughIntersection({ x: 0, y: 0 }, { x: 2, y: 2 }, { x: 0, y: 2 }, { x: 2, y: 0 });
+  check('两直线交点解析求解精确（(1,1)）', !!hit && Math.abs(hit.x - 1) < 1e-9 && Math.abs(hit.y - 1) < 1e-9, JSON.stringify(hit));
+  const end = clipRayToBox({ x: 300, y: 600 }, { x: 880, y: 600 }, 1000, 760);
+  check('射线解析裁剪到画布边界（y=600, x=990）', !!end && Math.abs(end.y - 600) < 1e-9 && Math.abs(end.x - 990) < 1e-9, JSON.stringify(end));
+}
+// 8.2 动态公式：代入任意 t，点/线段/角状态都正确
+{
+  const envChecks = [
+    ['cos/sin 用角度制', Math.abs(evalFormula('300 + 420*cos(60)', {}) - 510) < 1e-9],
+    ['sin(30)=0.5', Math.abs(evalFormula('sin(30)', {}) - 0.5) < 1e-9],
+    ['运算优先级 2+3*4^2=50', evalFormula('2+3*4^2', {}) === 50],
+    ['幂右结合 2^3^2=512', evalFormula('2^3^2', {}) === 512],
+    ['未知变量报错', (() => { try { evalFormula('q*t', { t: 1 }); return false; } catch { return true; } })()],
+  ] as const;
+  for (const [name, okv] of envChecks) check(`公式求值：${name}`, okv);
+  const ms = parseScript(DEMO_MOTION_MD);
+  check('动态示例解析无错误', ms.errors.length === 0, JSON.stringify(ms.errors));
+  check('动态示例有 ## 运动：1 动点 + 1 线段 + 1 角，时间 0..12，参数 v=6', !!ms.motion && ms.motion.points.length === 1 && ms.motion.segments.length === 1 && ms.motion.angles.length === 1 && ms.motion.time.min === 0 && ms.motion.time.max === 12 && ms.motion.params.v === '6', JSON.stringify(ms.motion?.time));
+  const mScene = sceneIdsFor(DEMO_MOTION_OCR.figureSpec);
+  const mv = verifyScript(ms, DEMO_MOTION_PROBLEM, { allowedIds: ids, sceneIds: mScene, system: 'angle' });
+  check('动态示例脚本校验通过', mv.ok, mv.issues.filter(i => i.level === 'error').map(i => i.msg).join(' | '));
+  const basePos = sceneFromSpec(DEMO_MOTION_OCR.figureSpec).pos;
+  const st8 = evalMotion(ms.motion!, 8, basePos);
+  const cx = 300 + 420 * Math.cos(48 * Math.PI / 180), cy = 600 - 420 * Math.sin(48 * Math.PI / 180);
+  const cp = st8.points.find(p => p.id === 'C');
+  const sg = st8.segments.find(s => s.id === 'OC');
+  const ag = st8.angles.find(a => a.id === 'AOC');
+  check('代入 t=8：动点 C 坐标 = 公式值（300+420cos48°, 600−420sin48°）', !!cp && Math.abs(cp.x - cx) < 1e-6 && Math.abs(cp.y - cy) < 1e-6, JSON.stringify(cp));
+  check('代入 t=8：线段 OC 端点 = O 与 C(t) 的精确位置', !!sg && Math.abs(sg.a.x - 300) < 1e-9 && Math.abs(sg.a.y - 600) < 1e-9 && Math.abs(sg.b.x - cx) < 1e-6 && Math.abs(sg.b.y - cy) < 1e-6);
+  check('代入 t=8：∠AOC 自动算出 48.0° 并带标签', !!ag && Math.abs(ag.deg - 48) < 1e-6 && ag.text.includes('∠AOC = 48.0°'), ag?.text);
+  const st5 = evalMotion(ms.motion!, 5, basePos), st12 = evalMotion(ms.motion!, 12, basePos);
+  check('同一公式在 t=5 得 30°、t=12 得 72°（涵盖整个运动过程）', Math.abs(st5.angles[0].deg - 30) < 1e-6 && Math.abs(st12.angles[0].deg - 72) < 1e-6, `${st5.angles[0].deg.toFixed(2)} / ${st12.angles[0].deg.toFixed(2)}`);
+  check('运动轨迹采样 25 点（用于画板自动取景）', motionTrail(ms.motion!, 24).length === 25);
+  check('validateMotion 通过', validateMotion(ms.motion!, mScene).length === 0);
+  // 负例：公式写错 / 数理系统禁止动态画板
+  const badFormula = parseScript(DEMO_MOTION_MD.replace('y="600 - 420*sin(v*t)"', 'y="600 - 420*sin(v*t + q)"'));
+  const bv = verifyScript(badFormula, DEMO_MOTION_PROBLEM, { allowedIds: ids, sceneIds: mScene, system: 'angle' });
+  check('动态公式里有未知变量 → E_MOTION_BAD', bv.issues.some(i => i.level === 'error' && i.code === 'E_MOTION_BAD' && i.msg.includes('未知变量')), bv.issues.map(i => `${i.code}:${i.msg}`).join(' | ').slice(0, 120));
+  const nv2 = verifyScript(ms, DEMO_MOTION_PROBLEM, { allowedIds: ids, sceneIds: mScene, system: 'number' });
+  check('数理系统写 ## 运动 → E_SYSTEM_FORBIDDEN_TOOL', nv2.issues.some(i => i.level === 'error' && i.code === 'E_SYSTEM_FORBIDDEN_TOOL'));
+  const noTime = parseScript(DEMO_MOTION_MD.replace('@time 0..12 step=0.05 unit=s\n', ''));
+  const ntv = verifyScript(noTime, DEMO_MOTION_PROBLEM, { allowedIds: ids, sceneIds: mScene, system: 'angle' });
+  check('有 @move 但缺 @time → E_SYNTAX / E_MOTION_BAD', !ntv.ok && ntv.issues.some(i => i.level === 'error'));
+}
+
+console.log(`\n结果：${pass} 通过，${fail} 失败`);
+if (fail) process.exit(1);
