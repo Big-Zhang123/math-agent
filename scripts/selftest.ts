@@ -194,6 +194,27 @@ console.log('\n[8] 渲染几何精度与动态公式动画');
   check('两直线交点解析求解精确（(1,1)）', !!hit && Math.abs(hit.x - 1) < 1e-9 && Math.abs(hit.y - 1) < 1e-9, JSON.stringify(hit));
   const end = clipRayToBox({ x: 300, y: 600 }, { x: 880, y: 600 }, 1000, 760);
   check('射线解析裁剪到画布边界（y=600, x=990）', !!end && Math.abs(end.y - 600) < 1e-9 && Math.abs(end.x - 990) < 1e-9, JSON.stringify(end));
+  // 8.1b 多图（图1 / 图2）：两个连通块各自裁剪射线，图1的射线不越进图2；图名重绘到各自下方
+  const twoFigSpec = {
+    points: [
+      { id: 'O', x: 0.15, y: 0.75, source: 'printed' }, { id: 'A', x: 0.32, y: 0.25, source: 'printed' }, { id: 'C', x: 0.30, y: 0.55, source: 'printed' }, { id: 'B', x: 0.38, y: 0.75, source: 'printed' },
+      { id: 'P', x: 0.58, y: 0.75, source: 'printed' }, { id: 'M', x: 0.66, y: 0.20, source: 'printed' }, { id: 'N', x: 0.90, y: 0.75, source: 'printed' },
+    ],
+    elements: [
+      { type: 'ray' as const, from: 'O', through: 'A', source: 'printed' as const }, { type: 'ray' as const, from: 'O', through: 'C', source: 'printed' as const }, { type: 'ray' as const, from: 'O', through: 'B', source: 'printed' as const },
+      { type: 'ray' as const, from: 'P', through: 'M', source: 'printed' as const }, { type: 'ray' as const, from: 'P', through: 'N', source: 'printed' as const },
+    ],
+    texts: [
+      { text: '图1', x: 0.25, y: 0.93, source: 'printed' as const }, { text: '图2', x: 0.74, y: 0.93, source: 'printed' as const },
+    ],
+  };
+  const twoSc = sceneFromSpec(twoFigSpec);
+  check('多图识别：拆成两个独立图块（图1 左、图2 右）', !!twoSc.panels && twoSc.panels.length === 2 && twoSc.panels[0].caption === '图1' && twoSc.panels[1].caption === '图2', JSON.stringify(twoSc.panels?.map(p => p.caption)));
+  check('旧图名文本不重复画（由面板标题统一绘制）', !twoSc.texts.some(t => t.text === '图1' || t.text === '图2'));
+  const rayOC = twoSc.rays.find(r => r.id === 'ray_OC');
+  const fig2MinX = Math.min(twoSc.pos.P.x, twoSc.pos.M.x, twoSc.pos.N.x);
+  check('图1的射线 OC 只裁在图1连通块内，不会横穿进图2', !!rayOC && rayOC.b.x < fig2MinX && rayOC.b.x <= 380 + 96 + 1e-6, JSON.stringify({ end: rayOC?.b, fig2MinX }));
+  check('单图题（示例）不会被误拆成多图', !sceneFromSpec(DEMO_OCR.figureSpec).panels);
 }
 // 8.2 动态公式：代入任意 t，点/线段/角状态都正确
 {

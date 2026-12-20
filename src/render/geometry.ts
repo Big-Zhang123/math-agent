@@ -39,8 +39,10 @@ export function lineThroughIntersection(p: Vec, q: Vec, r: Vec, s: Vec): Vec | n
   return hit ? hit.point : null;
 }
 
-/** 把无限直线（过 a、b 两点）裁剪到画布盒 [pad, w-pad]×[pad, h-pad] 内，返回两端点。 */
-export function clipLineToBox(a: Vec, b: Vec, w: number, h: number, pad = 10): [Vec, Vec] | null {
+export interface RectBox { x0: number; y0: number; x1: number; y1: number; }
+
+/** 把无限直线（过 a、b 两点）裁剪到任意矩形内，返回两端点；完全在外返回 null。 */
+export function clipLineToRect(a: Vec, b: Vec, rect: RectBox): [Vec, Vec] | null {
   const d = sub(b, a);
   let t0 = -Infinity, t1 = Infinity;
   const axis = (o: number, dd: number, lo: number, hi: number): boolean => {
@@ -50,12 +52,17 @@ export function clipLineToBox(a: Vec, b: Vec, w: number, h: number, pad = 10): [
     t0 = Math.max(t0, u); t1 = Math.min(t1, v);
     return t0 <= t1;
   };
-  if (!axis(a.x, d.x, pad, w - pad) || !axis(a.y, d.y, pad, h - pad)) return null;
+  if (!axis(a.x, d.x, rect.x0, rect.x1) || !axis(a.y, d.y, rect.y0, rect.y1)) return null;
   return [add(a, mul(d, t0)), add(a, mul(d, t1))];
 }
 
-/** 把射线（从 origin 指向 through 的方向）裁剪到画布盒内，返回终点；起点保持 origin。 */
-export function clipRayToBox(origin: Vec, through: Vec, w: number, h: number, pad = 10): Vec | null {
+/** 把无限直线（过 a、b 两点）裁剪到画布盒 [pad, w-pad]×[pad, h-pad] 内，返回两端点。 */
+export function clipLineToBox(a: Vec, b: Vec, w: number, h: number, pad = 10): [Vec, Vec] | null {
+  return clipLineToRect(a, b, { x0: pad, y0: pad, x1: w - pad, y1: h - pad });
+}
+
+/** 把射线（从 origin 指向 through 的方向）裁剪到任意矩形内，返回终点；起点保持 origin。 */
+export function clipRayToRect(origin: Vec, through: Vec, rect: RectBox): Vec | null {
   const d = sub(through, origin);
   if (len(d) < 1e-12) return null;
   let tmin = 0, tmax = Infinity;
@@ -66,6 +73,11 @@ export function clipRayToBox(origin: Vec, through: Vec, w: number, h: number, pa
     tmin = Math.max(tmin, u); tmax = Math.min(tmax, v);
     return tmin <= tmax;
   };
-  if (!axis(origin.x, d.x, pad, w - pad) || !axis(origin.y, d.y, pad, h - pad)) return null;
+  if (!axis(origin.x, d.x, rect.x0, rect.x1) || !axis(origin.y, d.y, rect.y0, rect.y1)) return null;
   return add(origin, mul(d, tmax));
+}
+
+/** 把射线（从 origin 指向 through 的方向）裁剪到画布盒内，返回终点；起点保持 origin。 */
+export function clipRayToBox(origin: Vec, through: Vec, w: number, h: number, pad = 10): Vec | null {
+  return clipRayToRect(origin, through, { x0: pad, y0: pad, x1: w - pad, y1: h - pad });
 }

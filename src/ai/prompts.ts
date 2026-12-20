@@ -58,7 +58,8 @@ export const P1_OCR_PROMPT = `你现在只做「抄录 + 清晰度评估 + 学�
 4. 清晰度要独立评估：关键数字/符号/点名/图形辨认不清、过暗、反光、只拍到半题 → legibility 填 "partial" 或 "unreadable" 并写 missingParts；但只要能可靠读出每个数字和符号，就填 readable（字小但清晰 ≠ 看不清）。看不清时不要猜数字。
 5. 学科判定看"这道题要求用什么知识解决"，不是看语言：有大段中文背景但需要数量关系求解的仍是 math；考语文/英语/物理等知识的按真实学科归类；一页里既有数学又有其他学科 → mixed；人像/风景/表情包/空白页/截图/二维码/纯涂鸦 → not_a_question。若能看出是数学题但照片看不清：isMathProblem 仍为 true、subject 为 "math"，靠 imageQuality 触发重拍。
 6. 选择题/填空题若要求"解方程、求值、化简、计算"→ math。
-7. 只输出 JSON。`;
+7. 一页里有多张图（如「图1」「图2」）时：它们是彼此独立的图，**不要把图1的点连到图2，也不要把图1的射线/直线画进图2区域**；图名（「图1」「图2」）用 texts 标出并放在各自图形下方；两图点名重复时用不同字母（如左图 O/A/B/C、右图 P/M/N/Q/F）。
+8. 只输出 JSON。`;
 
 export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: boolean, seedHint?: string): string {
   const sysRules: Record<SystemKind, string> = {

@@ -363,6 +363,15 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
           </g>
         )}
 
+        {/* 多图（图1 / 图2 …）：在各自图形下方标图名，互不混淆 */}
+        {scene.panels && scene.panels.length > 1 && (
+          <g class="panel-captions">
+            {scene.panels.map((p, i) => (
+              <text key={`cap-${i}`} x={(p.x0 + p.x1) / 2} y={Math.min(scene.height - 14, p.y1 + 46)} text-anchor="middle" class="fig-panel-caption">{p.caption}</text>
+            ))}
+          </g>
+        )}
+
         {/* 思路动画层 */}
         {ghost && <GhostLayer scene={scene} card={ghost} />}
       </svg>
