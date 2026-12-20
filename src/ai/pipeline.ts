@@ -1,7 +1,7 @@
 import type { AppConfig, Condition, FigureSpec, GateResult, OCRResult, ParsedScript, Problem, ProviderDef, RetakeCode, Subject, SystemKind } from '../contracts';
 import { SUBJECT_LABEL } from '../contracts';
 import rules from '../data/gate-rules.json';
-import { chat, type AiError, type ContentPart } from './client';
+import { chat, preloadModel, type AiError, type ContentPart } from './client';
 import { P1_OCR_PROMPT, REFEREE_PROMPT, SYSTEM_PROMPT, knowledgeBlock, repairPrompt, solvePrompt } from './prompts';
 import { allowedKnowledge } from '../time';
 import { KB } from '../data/kb';
@@ -185,6 +185,8 @@ export async function recognize(rt: ProviderRuntime, imageDataUrl: string, clean
     { type: 'image', dataUrl: imageDataUrl },
   ];
   if (cleanViewDataUrl) parts.push({ type: 'image', dataUrl: cleanViewDataUrl });
+  // 本机 Ollama：调用前先把模型预载进 GPU/显存（已驻留时立即返回）
+  if (rt.provider.autoPreload) await preloadModel({ provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model, signal });
   const r = await chat({
     provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model,
     messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: parts }],
@@ -235,6 +237,8 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
   const sceneIds = sceneIdsFor(problem.figureSpec);
   // 思考模型（如 MiMo）的输出上限同时限制「思考 + 回答」，8192 常被思考耗光导致没有最终回答；厂商可用 solveMaxTokens 调大
   const solveMaxTokens = rt.provider.solveMaxTokens ?? 8192;
+  // 本机 Ollama：调用前先把模型预载进 GPU/显存（已驻留时立即返回）
+  if (rt.provider.autoPreload) await preloadModel({ provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model, signal });
   const userContent = `【题目】\n${problem.stem}\n\n【条件列表】\n${problem.conditions.map(c => `${c.id}（${c.kind}）：${c.text}`).join('\n')}\n\n【子问题】\n${problem.subQuestions.map(q => `${q.label} ${q.text}`).join('\n')}\n\n【图形】${problem.hasFigure ? `\n有原图（figureMode=fromProblem）。可用元素 id：${[...sceneIds].join(', ')}\nfigureSpec: ${JSON.stringify(problem.figureSpec)}` : '无原图（figureMode=deriveOwn）。可用元素 id 由你按约定命名：点 pt_A…、线段 seg_AB、射线 ray_OA、角弧 arc_AOB、标签 label_…（数理系统不需要）'}`;
 
   const r = await chat({

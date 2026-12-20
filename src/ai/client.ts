@@ -33,10 +33,68 @@ function headersFor(p: ProviderDef, apiKey: string): Record<string, string> {
     h['x-api-key'] = apiKey;
     h['anthropic-version'] = h['anthropic-version'] ?? '2023-06-01';
     h['anthropic-dangerous-direct-browser-access'] = 'true';
-  } else {
+  } else if (apiKey) {
     h['Authorization'] = `Bearer ${apiKey}`;
   }
   return h;
+}
+
+/** 本机 Ollama 连不上时的专用提示（不经过任何服务器，浏览器直接访问本机端口）。 */
+function localHint(provider: ProviderDef, base: string, e: AiError): AiError {
+  if (!provider.noKey) return e;
+  if (e.code === 'CORS' || e.code === 'TIMEOUT') {
+    return {
+      ...e,
+      hint: `连不上本机 Ollama（${base}）：请确认已安装并启动 Ollama（命令行运行 ollama serve），且已拉取模型（ollama pull 模型名）。如果浏览器拦截了跨域请求，可设置环境变量 OLLAMA_ORIGINS=* 后重启 Ollama。`,
+    };
+  }
+  return e;
+}
+
+/** 解析 Ollama 的根地址：去掉末尾的 /v1（OpenAI 兼容前缀）。 */
+export function ollamaRoot(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, '').replace(/\/v1$/i, '');
+}
+
+/**
+ * 把本机 Ollama 模型预载进显存（GPU/内存）：POST /api/generate，只带 model + keep_alive、不带 prompt。
+ * Ollama 收到后会加载模型并驻留 keep_alive 指定的时间；失败不抛出（后续 chat 请求会给出具体错误）。
+ */
+export async function preloadModel(o: { provider: ProviderDef; apiKey?: string; baseUrl?: string; model: string; signal?: AbortSignal }): Promise<{ ok: boolean; ms: number; error?: string }> {
+  if (!o.provider.autoPreload || !o.model) return { ok: false, ms: 0, error: 'skip' };
+  const root = ollamaRoot(o.baseUrl || o.provider.baseUrl);
+  const url = `${root}/api/generate`;
+  const keepAlive = o.provider.keepAlive || '10m';
+  const ctrl = new AbortController();
+  const timeout = setTimeout(() => ctrl.abort(new DOMException('timeout', 'TimeoutError')), 300000);
+  const onAbort = () => ctrl.abort();
+  o.signal?.addEventListener('abort', onAbort);
+  const t0 = performance.now();
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(o.apiKey ? { Authorization: `Bearer ${o.apiKey}` } : {}) },
+      body: JSON.stringify({ model: o.model, keep_alive: keepAlive }),
+      signal: ctrl.signal,
+    });
+    const ms = Math.round(performance.now() - t0);
+    if (!res.ok) {
+      let detail = '';
+      try { detail = (await res.text()).slice(0, 200); } catch { /* ignore */ }
+      console.warn('[math-agent] Ollama 预载失败', { url, model: o.model, status: res.status, detail });
+      return { ok: false, ms, error: `HTTP ${res.status} ${detail}`.trim() };
+    }
+    try { await res.text(); } catch { /* ignore */ }
+    console.info('[math-agent] Ollama 模型已预载到 GPU', { url, model: o.model, keepAlive, ms });
+    return { ok: true, ms };
+  } catch (e) {
+    const ms = Math.round(performance.now() - t0);
+    console.warn('[math-agent] Ollama 预载失败', { url, model: o.model, ms, message: (e as { message?: string })?.message || String(e) });
+    return { ok: false, ms, error: (e as { message?: string })?.message || String(e) };
+  } finally {
+    clearTimeout(timeout);
+    o.signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 function toOpenAIContent(content: string | ContentPart[]) {
@@ -243,7 +301,7 @@ export async function chat(o: ChatOpts): Promise<ChatResult> {
     }
     return { ok: false, text: '', error: { code: 'EMPTY', message: 'empty response', hint } };
   } catch (e) {
-    return { ok: false, text: '', error: classifyError(e) };
+    return { ok: false, text: '', error: localHint(o.provider, base, classifyError(e)) };
   } finally {
     clearTimeout(timeout);
     o.signal?.removeEventListener('abort', onAbort);
@@ -262,12 +320,17 @@ export async function listModels(provider: ProviderDef, apiKey: string, baseUrl?
     const models = arr.map(x => x.id ?? x.name ?? '').filter(Boolean);
     return { ok: true, models };
   } catch (e) {
-    return { ok: false, models: [], error: classifyError(e) };
+    return { ok: false, models: [], error: localHint(provider, base, classifyError(e)) };
   }
 }
 
 export async function probeText(provider: ProviderDef, apiKey: string, model: string, baseUrl?: string, timeoutMs = 15000): Promise<{ ok: true; ms: number } | { ok: false; error: AiError }> {
   const t0 = performance.now();
+  // 本机 Ollama：测试连接前先预载模型（冷启动可能要几十秒），超时放宽到 5 分钟
+  if (provider.autoPreload) {
+    await preloadModel({ provider, apiKey, baseUrl, model });
+    timeoutMs = Math.max(timeoutMs, 300000);
+  }
   const r = await chat({
     provider, apiKey, baseUrl, model, timeoutMs, maxTokens: 8, thinking: 'default', messages: [
       { role: 'system', content: '你是连通性测试助手。' },

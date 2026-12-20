@@ -169,6 +169,14 @@ export interface ProviderDef {
   maxTokensField?: 'max_tokens' | 'max_completion_tokens';
   /** 讲解/修复请求的输出上限（思考内容 + 最终回答合计）；缺省 8192。思考模型需调大，否则思考过程会把额度耗光导致没有最终回答 */
   solveMaxTokens?: number;
+  /** 只在电脑（Windows / Linux / macOS）显示：本机 Ollama 选项 */
+  desktopOnly?: boolean;
+  /** 本机模型：不需要真实 API Key（界面自动填占位 Key） */
+  noKey?: boolean;
+  /** 调用前先预载到 GPU（Ollama：POST /api/generate {model, keep_alive}，不带 prompt） */
+  autoPreload?: boolean;
+  /** 预载后保持驻留时间（Ollama keep_alive，如 10m） */
+  keepAlive?: string;
   models?: { vision?: string[]; reasoning?: string[] };
 }
 

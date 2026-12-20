@@ -156,6 +156,14 @@
       "models": { "vision": [], "reasoning": [] }
     },
     {
+      "id": "ollama", "displayName": "Ollama", "protocol": "openai",
+      "baseUrl": "http://127.0.0.1:11434/v1", "modelsEndpoint": "/models",
+      "consoleUrl": "",
+      "desktopOnly": true, "noKey": true, "autoPreload": true, "keepAlive": "10m",
+      "solveMaxTokens": 16384,
+      "models": { "vision": [], "reasoning": [] }
+    },
+    {
       "id": "custom", "displayName": "自定义厂商", "protocol": "openai",
       "baseUrl": "", "modelsEndpoint": "/models",
       "consoleUrl": "",

@@ -19,10 +19,10 @@ export interface ModelReport {
 }
 
 // 向量 / 重排 / 语音 / 画图 / 视频 / 音乐 / 审核 / 旧版补全模型等：不是对话模型，本 Agent 用不了
-const UNSUPPORTED_RE = /(embed|embedding|rerank|re-?rank|tts|whisper|speech|transcribe|transcription|audio|realtime|moderation|guard|safety|dall-?e|imagen|flux|stable-?diffusion|midjourney|seedream|seededit|cogview|wanx|video|veo|sora|kling|hailuo|music|suno|davinci|babbage|curie|ada\b|codex|search-|ocr-only|voice|asr\b|cosyvoice|fish-?speech|paraformer|sensevoice)/i;
+const UNSUPPORTED_RE = /(embed|embedding|rerank|re-?rank|tts|whisper|speech|transcribe|transcription|audio|realtime|moderation|guard|safety|dall-?e|imagen|flux|stable-?diffusion|midjourney|seedream|seededit|cogview|wanx|video|veo|sora|kling|hailuo|music|suno|davinci|babbage|curie|ada\b|codex|search-|ocr-only|voice|asr\b|cosyvoice|fish-?speech|paraformer|sensevoice|minilm|^bge[-_]|snowflake-arctic)/i;
 
 // 支持图片输入（视觉/多模态）的常见命名
-const VISION_RE = /(^|[-_/.])(vl|vision|vlm|qvq|llava|pixtral|internvl)([-_/.]|$)|vision|(^|[-_/.])vl[-_/.]|qwen.*(vl|omni)|qwen(3\.[5-9]|4)|glm-4(\.\d+)?v|glm-4v|glm-5(\.\d+)?v|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-5|chatgpt-4o|gemini|claude|omni|doubao.*(vision|vl|seed-[12])|seed-[12][.-]?\d|kimi.*(vision|vl)|kimi-k3|grok.*vision|grok-4|step-1v|yi.*vision|hunyuan.*vision|ernie.*vl|minicpm-v|minimax.*(vision|vl|m[34])|mimo-v2\.6|mimo.*(vision|vl|omni)|deepseek.*(v4|flash|vl|vision)/i;
+const VISION_RE = /(^|[-_/.])(vl|vision|vlm|qvq|llava|pixtral|internvl)([-_/.]|$)|vision|(^|[-_/.])vl[-_/.]|qwen.*(vl|omni)|qwen(3\.[5-9]|4)|glm-4(\.\d+)?v|glm-4v|glm-5(\.\d+)?v|gpt-4o|gpt-4\.1|gpt-4\.5|gpt-5|chatgpt-4o|gemini|claude|omni|doubao.*(vision|vl|seed-[12])|seed-[12][.-]?\d|kimi.*(vision|vl)|kimi-k3|grok.*vision|grok-4|step-1v|yi.*vision|hunyuan.*vision|ernie.*vl|minicpm-v|minimax.*(vision|vl|m[34])|mimo-v2\.6|mimo.*(vision|vl|omni)|deepseek.*(v4|flash|vl|vision)|gemma3|gemma4|llama4|llama3\.2-vision|moondream|llava|bakllava|smolvlm|granite.*vision|mistral-small3/i;
 
 export function classifyModel(id: string): ModelFit {
   const s = id.trim();

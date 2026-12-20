@@ -115,6 +115,14 @@ try {
   ok('未配置时弹出首次向导（免费额度厂商首卡）', await ev(`document.body.innerText.includes('免费额度厂商')`));
   const provCards = await ev(`(() => { const cards = [...document.querySelectorAll('.prov-card')]; return { n: cards.length, texts: cards.map(c => (c.innerText || '').trim()), all: document.querySelector('.onboard')?.innerText || '' }; })()`);
   ok('厂商选择只写厂商名称（不写本机实测/直连/跨域等环境结论）', provCards.n >= 12 && provCards.texts.includes('智谱 GLM') && provCards.texts.includes('豆包 / Seed（火山方舟）') && provCards.texts.every(t => t.length > 0 && !/实测|直连|跨域|本机|2026-12-20|拦截|连不通/.test(t)) && !/可直连|直连受限|实测/.test(provCards.all), JSON.stringify(provCards.texts.slice(0, 4)));
+  // 1.0) 电脑端显示 Ollama：点选后自动填好 Base URL / 占位 Key，自动连接本机拉取模型并预选
+  ok('电脑端厂商选择里有 Ollama 选项（只写厂商名）', provCards.texts.includes('Ollama'));
+  await ev(`(() => { const fake = ['qwen3-vl:8b', 'qwen3:8b', 'nomic-embed-text']; window.__realFetch = window.fetch; window.__ollamaCalls = []; window.fetch = async (url, opts) => { if (String(url).includes('/models')) { window.__ollamaCalls.push(String(url)); return new Response(JSON.stringify({ data: fake.map(id => ({ id })) }), { status: 200, headers: { 'Content-Type': 'application/json' } }); } return window.__realFetch(url, opts); }; return true; })()`);
+  await ev(clickText('Ollama'));
+  const ollamaPulled = await waitFor(`!!document.querySelector('.onboard .pull-report.ok')`, 6000);
+  const ol = await ev(`(() => { const card = document.querySelector('.key-card'); const ins = [...card.querySelectorAll('input.input')].map(i => i.value); return { url: window.__ollamaCalls[0] || '', ins, fit: [...document.querySelectorAll('.onboard .fit-group')].map(g => [...g.querySelectorAll('code')].map(c => c.textContent)), keyReadonly: !!card.querySelector('.key-row input')?.readOnly }; })()`);
+  ok('Ollama 选中后自动填好 Base URL 与占位 Key、自动连接本机并拉取模型、自动预选识图/推理模型', ollamaPulled && ol.url === 'http://127.0.0.1:11434/v1/models' && ol.ins.includes('http://127.0.0.1:11434/v1') && ol.ins.includes('ollama') && ol.ins.includes('qwen3-vl:8b') && ol.ins.includes('qwen3:8b') && ol.keyReadonly && ol.fit[0]?.includes('qwen3-vl:8b') && ol.fit[1]?.includes('qwen3:8b') && ol.fit[2]?.includes('nomic-embed-text'), JSON.stringify(ol).slice(0, 320));
+  await ev(`(() => { window.fetch = window.__realFetch; return true; })()`);
   await ev(clickText('免费额度厂商'));
   ok('点「免费额度厂商」直接进首页（零填写）', await waitFor(`!document.body.innerText.includes('先选一个 AI 厂商') && document.body.innerText.includes('看示例题')`));
   const cfg = await ev(`JSON.parse(localStorage.getItem('mathagent.cfg.v1') || '{}')`);

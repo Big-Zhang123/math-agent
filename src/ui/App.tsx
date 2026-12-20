@@ -16,6 +16,10 @@ import { Figure } from './Figure';
 import { angleColorMap } from '../render/scene';
 import { MathText, plainMath } from './mathText';
 import { exportLongImage } from './exportLongImage';
+import { isDesktopOS } from '../platform';
+
+/** 本机 Ollama 不需要真实 Key，自动填占位值（Ollama 会忽略 Authorization） */
+const LOCAL_KEY = 'ollama';
 
 type View = 'home' | 'preview' | 'working' | 'retake' | 'reject' | 'confirm' | 'solving' | 'result';
 
@@ -132,6 +136,8 @@ function refDisplay(ref: string, condMap: Record<string, Condition>): string {
 
 export function App() {
   const device = useDeviceKind();
+  // 只有电脑（Windows / Linux / macOS）才显示 Ollama 选项
+  const desktopOS = useMemo(() => isDesktopOS(), []);
   const [cfg, setCfg] = useState<AppConfig>(() => loadCfg());
   const uiScale = Math.min(1.25, Math.max(0.85, Number(cfg.uiScale) || 1));
   // 界面大小：整体缩放（CSS zoom），设置后立即生效并保存在本机配置
@@ -289,7 +295,7 @@ export function App() {
       return { ok: false, error: `免费额度厂商这次都没连上：\n${details || '（还没有可用的 Key）'}\n可以到设置里看额度、换一家厂商，或再点一次「换一家随缘」。` };
     }
     const rt = runtimeFor(cfg, PROVIDERS);
-    if (!rt || !rt.apiKey) return { ok: false, error: '还没有填 API Key：请到设置里选择厂商并粘贴你的 Key。' };
+    if (!rt || (!rt.apiKey && !rt.provider.noKey)) return { ok: false, error: '还没有填 API Key：请到设置里选择厂商并粘贴你的 Key。' };
     if (!rt.visionModel && !rt.reasoningModel) return { ok: false, error: '还没有选择模型：请到设置里拉取模型列表或手动填写模型名。' };
     return { ok: true, providerId: cfg.providerId };
   }, [cfg, activeProvider, updateCfg]);
@@ -690,8 +696,8 @@ export function App() {
         )}
       </main>
 
-      {showOnboardNow && <Onboarding cfg={cfg} onSave={updateCfg} onDone={() => { setShowOnboard(false); }} onSkip={() => { updateCfg({ onboarded: true }); setShowOnboard(false); }} />}
-      {showSettings && <Settings cfg={cfg} onSave={updateCfg} progress={progress} onProgress={updateProgress} usage={usage} onUsage={setUsage} today={today} enrollYear={enrollYear} onClose={() => setShowSettings(false)} onClearedAll={goHome} />}
+      {showOnboardNow && <Onboarding cfg={cfg} desktopOS={desktopOS} onSave={updateCfg} onDone={() => { setShowOnboard(false); }} onSkip={() => { updateCfg({ onboarded: true }); setShowOnboard(false); }} />}
+      {showSettings && <Settings cfg={cfg} desktopOS={desktopOS} onSave={updateCfg} progress={progress} onProgress={updateProgress} usage={usage} onUsage={setUsage} today={today} enrollYear={enrollYear} onClose={() => setShowSettings(false)} onClearedAll={goHome} />}
       {pending && (
         <KeySheet providerId={pending.providerId} cfg={cfg} onClose={() => { setPending(null); }} onSaved={onKeySaved} />
       )}
@@ -1148,11 +1154,14 @@ function ModelPullReport({ pull, onPick }: { pull: PullState | null; onPick?: (r
 }
 
 // ============================ 首次向导 ============================
-function Onboarding({ cfg, onSave, onDone, onSkip }: { cfg: AppConfig; onSave: (p: Partial<AppConfig>) => void; onDone: () => void; onSkip: () => void }) {
-  const [selected, setSelected] = useState<string>(cfg.providerId || 'seed');
+function Onboarding({ cfg, desktopOS, onSave, onDone, onSkip }: { cfg: AppConfig; desktopOS: boolean; onSave: (p: Partial<AppConfig>) => void; onDone: () => void; onSkip: () => void }) {
+  const visibleProviders = PROVIDERS.filter(p => !p.desktopOnly || desktopOS);
+  const initialId = visibleProviders.some(p => p.id === cfg.providerId) ? cfg.providerId : 'seed';
+  const [selected, setSelected] = useState<string>(initialId);
   const provider = PROVIDERS.find(p => p.id === selected) ?? PROVIDERS[0];
-  const [key, setKey] = useState(cfg.mode === 'byok' ? cfg.apiKey : '');
-  const [baseUrl, setBaseUrl] = useState(cfg.mode === 'byok' ? cfg.baseUrl || '' : '');
+  const initLocal = !!provider.noKey;
+  const [key, setKey] = useState(initLocal ? (cfg.mode === 'byok' && cfg.apiKey ? cfg.apiKey : LOCAL_KEY) : (cfg.mode === 'byok' ? cfg.apiKey : ''));
+  const [baseUrl, setBaseUrl] = useState(initLocal ? (cfg.baseUrls?.[provider.id] || provider.baseUrl) : (cfg.mode === 'byok' ? cfg.baseUrl || '' : ''));
   const [models, setModels] = useState<string[]>([]);
   const [vision, setVision] = useState('');
   const [reasoning, setReasoning] = useState('');
@@ -1162,9 +1171,9 @@ function Onboarding({ cfg, onSave, onDone, onSkip }: { cfg: AppConfig; onSave: (
   const [showGuide, setShowGuide] = useState(false);
   const [showKey, setShowKey] = useState(false);
 
-  const fetchModels = async () => {
+  const fetchModels = async (prov: ProviderDef = provider, k: string = key.trim(), b: string = baseUrl.trim()) => {
     setBusy('models'); setMsg(null); setPull(null);
-    const r = await listModels(provider, key.trim(), baseUrl.trim() || undefined);
+    const r = await listModels(prov, k || (prov.noKey ? LOCAL_KEY : ''), b || undefined);
     setBusy('');
     if (!r.ok) { setPull({ status: 'fail', text: pullErrorText(r.error) }); return; }
     setModels(r.models);
@@ -1175,20 +1184,38 @@ function Onboarding({ cfg, onSave, onDone, onSkip }: { cfg: AppConfig; onSave: (
     setPull({ status: 'ok', report: buildModelReport(r.models) });
   };
 
+  const selectProvider = (p: ProviderDef) => {
+    setSelected(p.id); setModels([]); setMsg(null); setPull(null);
+    const local = !!p.noKey;
+    const k = local ? (cfg.keys?.[p.id] || LOCAL_KEY) : (cfg.keys?.[p.id] ?? (cfg.providerId === p.id ? cfg.apiKey : ''));
+    const b = local ? (cfg.baseUrls?.[p.id] || p.baseUrl) : (cfg.baseUrls?.[p.id] ?? '');
+    setKey(k); setBaseUrl(b);
+    setVision(cfg.models?.[p.id]?.vision ?? ''); setReasoning(cfg.models?.[p.id]?.reasoning ?? '');
+    // 本机 Ollama：选中后自动连接本机并拉取模型列表（baseUrl / key 已自动填好）
+    if (local) void fetchModels(p, k, b);
+  };
+
+  // 打开向导时如果之前选的就是 Ollama，也自动连接一次
+  useEffect(() => {
+    if (initLocal) void fetchModels(provider, key || LOCAL_KEY, baseUrl || provider.baseUrl);
+  }, []);
+
   const testAndEnter = async () => {
-    if (!key.trim()) { setMsg({ kind: 'bad', text: '请先粘贴这家厂商的 API Key。' }); return; }
+    const k = key.trim() || (provider.noKey ? LOCAL_KEY : '');
+    if (!k) { setMsg({ kind: 'bad', text: '请先粘贴这家厂商的 API Key。' }); return; }
     const v = vision.trim(), rm = (reasoning || vision).trim();
     if (!rm) { setMsg({ kind: 'bad', text: '请填写推理模型名（可先点“拉取模型列表”）。' }); return; }
+    const b = baseUrl.trim() || provider.baseUrl;
     setBusy('test'); setMsg(null);
-    const r = await probeText(provider, key.trim(), rm, baseUrl.trim() || undefined);
+    const r = await probeText(provider, k, rm, b || undefined);
     setBusy('');
     if (!r.ok) { setMsg({ kind: 'bad', text: errText(r.error) }); return; }
     onSave({
-      onboarded: true, mode: 'byok', providerId: provider.id, apiKey: key.trim(),
-      baseUrl: baseUrl.trim() || provider.baseUrl, visionModel: v, reasoningModel: rm,
-      keys: { ...(cfg.keys ?? {}), [provider.id]: key.trim() },
+      onboarded: true, mode: 'byok', providerId: provider.id, apiKey: k,
+      baseUrl: b, visionModel: v, reasoningModel: rm,
+      keys: { ...(cfg.keys ?? {}), [provider.id]: k },
       models: { ...(cfg.models ?? {}), [provider.id]: { vision: v || rm, reasoning: rm } },
-      baseUrls: { ...(cfg.baseUrls ?? {}), [provider.id]: baseUrl.trim() || provider.baseUrl },
+      baseUrls: { ...(cfg.baseUrls ?? {}), [provider.id]: b },
     });
     setMsg({ kind: 'ok', text: `连接成功（${r.ms} ms）。` });
     onDone();
@@ -1219,8 +1246,8 @@ function Onboarding({ cfg, onSave, onDone, onSkip }: { cfg: AppConfig; onSave: (
         <div class="or-line"><span>或者，选一家厂商填自己的 Key（推荐领它的官方免费额度）</span></div>
 
         <div class="provider-grid">
-          {PROVIDERS.map(p => (
-            <button key={p.id} class={`prov-card ${selected === p.id ? 'on' : ''}`} onClick={() => { setSelected(p.id); setModels([]); setMsg(null); setPull(null); setVision(cfg.models?.[p.id]?.vision ?? ''); setReasoning(cfg.models?.[p.id]?.reasoning ?? ''); setKey(cfg.keys?.[p.id] ?? (cfg.providerId === p.id ? cfg.apiKey : '')); setBaseUrl(cfg.baseUrls?.[p.id] ?? ''); }}>
+          {visibleProviders.map(p => (
+            <button key={p.id} class={`prov-card ${selected === p.id ? 'on' : ''}`} onClick={() => selectProvider(p)}>
               <b>{p.displayName}</b>
             </button>
           ))}
@@ -1229,9 +1256,12 @@ function Onboarding({ cfg, onSave, onDone, onSkip }: { cfg: AppConfig; onSave: (
         <div class="card key-card">
           <div class="card-head">
             <h3>{provider.displayName}</h3>
-            <button class="text-btn" onClick={() => setShowGuide(v => !v)}>{showGuide ? '收起引导' : '我没有 Key，怎么免费领？'}</button>
+            {!provider.noKey && <button class="text-btn" onClick={() => setShowGuide(v => !v)}>{showGuide ? '收起引导' : '我没有 Key，怎么免费领？'}</button>}
           </div>
-          {showGuide && (
+          {provider.noKey && (
+            <p class="fine">Ollama 运行在你这台电脑上：不需要 API Key，Base URL 已自动填好；选中后会自动连接本机并拉取模型列表，真正识别/讲解前会先把模型预载进 GPU。</p>
+          )}
+          {!provider.noKey && showGuide && (
             <div class="guide">
               <b>三步领免费 Key（约 3 分钟）</b>
               <ol>
@@ -1245,8 +1275,8 @@ function Onboarding({ cfg, onSave, onDone, onSkip }: { cfg: AppConfig; onSave: (
           )}
           <label class="lbl">API Key</label>
           <div class="key-row">
-            <input class="input" type={showKey ? 'text' : 'password'} placeholder="粘贴你自己的 Key" value={key} onInput={e => setKey((e.target as HTMLInputElement).value)} autoComplete="off" spellcheck={false} />
-            <button class="text-btn tiny" onClick={() => setShowKey(v => !v)}>{showKey ? '隐藏' : '显示'}</button>
+            <input class="input" type={provider.noKey ? 'text' : (showKey ? 'text' : 'password')} readOnly={!!provider.noKey} placeholder={provider.noKey ? '本机不需要 Key（已自动填好）' : '粘贴你自己的 Key'} value={key} onInput={e => setKey((e.target as HTMLInputElement).value)} autoComplete="off" spellcheck={false} />
+            {!provider.noKey && <button class="text-btn tiny" onClick={() => setShowKey(v => !v)}>{showKey ? '隐藏' : '显示'}</button>}
           </div>
           <div class="grid-2">
             <div>
@@ -1254,9 +1284,9 @@ function Onboarding({ cfg, onSave, onDone, onSkip }: { cfg: AppConfig; onSave: (
               <input class="input" placeholder={provider.baseUrl || 'https://…/v1'} value={baseUrl} onInput={e => setBaseUrl((e.target as HTMLInputElement).value)} spellcheck={false} />
             </div>
             <div>
-              <label class="lbl">模型（先拉取，或手填）</label>
+              <label class="lbl">模型（{provider.noKey ? '自动连接本机获取' : '先拉取，或手填'}）</label>
               <div class="row-gap">
-                <button class="btn sm" disabled={!key.trim() || busy === 'models'} onClick={() => { void fetchModels(); }}>{busy === 'models' ? '拉取中…' : '拉取模型列表'}</button>
+                <button class="btn sm" disabled={(!key.trim() && !provider.noKey) || busy === 'models'} onClick={() => { void fetchModels(); }}>{busy === 'models' ? '连接中…' : provider.noKey ? '重新连接本机' : '拉取模型列表'}</button>
                 {models.length > 0 && <span class="muted small">{models.length} 个</span>}
               </div>
             </div>
@@ -1277,7 +1307,7 @@ function Onboarding({ cfg, onSave, onDone, onSkip }: { cfg: AppConfig; onSave: (
           <div class="row-end">
             <button class="btn primary" disabled={busy === 'test'} onClick={() => { void testAndEnter(); }}>{busy === 'test' ? '正在测试连接…' : '测试连接并进入'}</button>
           </div>
-          <p class="fine">部分厂商可能不允许浏览器直接连接（跨域）。测试连接会当场验证；连不上就换一家，不会经过任何中转服务器。</p>
+          {!provider.noKey && <p class="fine">部分厂商可能不允许浏览器直接连接（跨域）。测试连接会当场验证；连不上就换一家，不会经过任何中转服务器。</p>}
         </div>
       </div>
     </div>
@@ -1375,11 +1405,12 @@ function KeySheet({ providerId, cfg, onClose, onSaved }: {
 }
 
 // ============================ 设置 ============================
-function Settings({ cfg, onSave, progress, onProgress, usage, onUsage, today, enrollYear, onClose, onClearedAll }: {
-  cfg: AppConfig; onSave: (p: Partial<AppConfig>) => void; progress: ProgressCfg; onProgress: (p: Partial<ProgressCfg>) => void;
+function Settings({ cfg, desktopOS, onSave, progress, onProgress, usage, onUsage, today, enrollYear, onClose, onClearedAll }: {
+  cfg: AppConfig; desktopOS: boolean; onSave: (p: Partial<AppConfig>) => void; progress: ProgressCfg; onProgress: (p: Partial<ProgressCfg>) => void;
   usage: UsageCfg; onUsage: (u: UsageCfg) => void; today: string; enrollYear: number; onClose: () => void; onClearedAll: () => void;
 }) {
-  const [sel, setSel] = useState(cfg.providerId);
+  const visibleProviders = PROVIDERS.filter(p => !p.desktopOnly || desktopOS);
+  const [sel, setSel] = useState(() => (visibleProviders.some(p => p.id === cfg.providerId) ? cfg.providerId : 'seed'));
   const provider = PROVIDERS.find(p => p.id === sel) ?? PROVIDERS[0];
   const uiScale = Math.min(1.25, Math.max(0.85, Number(cfg.uiScale) || 1));
   const [key, setKey] = useState(cfg.mode === 'byok' ? cfg.apiKey : (cfg.keys?.[sel] ?? ''));
@@ -1394,9 +1425,9 @@ function Settings({ cfg, onSave, progress, onProgress, usage, onUsage, today, en
 
   useEffect(() => { setKey(cfg.keys?.[sel] ?? (sel === cfg.providerId ? cfg.apiKey : '')); setBaseUrl(cfg.baseUrls?.[sel] ?? (sel === cfg.providerId ? cfg.baseUrl : '')); setVision(cfg.models?.[sel]?.vision ?? (sel === cfg.providerId ? cfg.visionModel : '')); setReasoning(cfg.models?.[sel]?.reasoning ?? (sel === cfg.providerId ? cfg.reasoningModel : '')); setModels([]); setPull(null); setMsg(null); }, [sel]);
 
-  const fetchModels = async () => {
+  const fetchModels = async (prov: ProviderDef = provider, k: string = key.trim(), b: string = baseUrl.trim()) => {
     setBusy('models'); setMsg(null); setPull(null);
-    const r = await listModels(provider, key.trim(), baseUrl.trim() || undefined); setBusy('');
+    const r = await listModels(prov, k || (prov.noKey ? LOCAL_KEY : ''), b || undefined); setBusy('');
     if (!r.ok) { setPull({ status: 'fail', text: pullErrorText(r.error) }); return; }
     setModels(r.models);
     if (!r.models.length) { setPull({ status: 'empty' }); return; }
@@ -1406,12 +1437,24 @@ function Settings({ cfg, onSave, progress, onProgress, usage, onUsage, today, en
     setPull({ status: 'ok', report: buildModelReport(r.models) });
   };
 
+  // 本机 Ollama：切到它（或打开设置时它就是当前厂商）→ 自动填好 Key / Base URL 并连接本机拉取模型
+  useEffect(() => {
+    const p = PROVIDERS.find(x => x.id === sel);
+    if (!p?.noKey) return;
+    const k = cfg.keys?.[sel] || LOCAL_KEY;
+    const b = cfg.baseUrls?.[sel] || p.baseUrl;
+    setKey(k); setBaseUrl(b);
+    void fetchModels(p, k, b);
+  }, [sel]);
+
   const saveByok = (patch: Partial<AppConfig> = {}) => {
+    const k = key.trim() || (provider.noKey ? LOCAL_KEY : '');
+    const b = baseUrl.trim() || provider.baseUrl;
     const next: Partial<AppConfig> = {
-      mode: 'byok', providerId: sel, apiKey: key, baseUrl, visionModel: vision, reasoningModel: reasoning,
-      keys: { ...(cfg.keys ?? {}), [sel]: key },
+      mode: 'byok', providerId: sel, apiKey: k, baseUrl: b, visionModel: vision, reasoningModel: reasoning,
+      keys: { ...(cfg.keys ?? {}), [sel]: k },
       models: { ...(cfg.models ?? {}), [sel]: { vision, reasoning: reasoning || vision } },
-      baseUrls: { ...(cfg.baseUrls ?? {}), [sel]: baseUrl || provider.baseUrl },
+      baseUrls: { ...(cfg.baseUrls ?? {}), [sel]: b },
       ...patch,
     };
     onSave(next);
@@ -1449,23 +1492,24 @@ function Settings({ cfg, onSave, progress, onProgress, usage, onUsage, today, en
           <h4>厂商与 Key</h4>
           <label class="lbl">厂商</label>
           <select class="input" value={sel} onChange={e => setSel((e.target as HTMLSelectElement).value)}>
-            {PROVIDERS.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}
+            {visibleProviders.map(p => <option key={p.id} value={p.id}>{p.displayName}</option>)}
           </select>
           <div class="row-gap wrap">
             {provider.consoleUrl && <a class="text-btn tiny" href={provider.consoleUrl} target="_blank" rel="noopener noreferrer">去官方控制台领免费 Key ↗</a>}
           </div>
-          <label class="lbl">API Key（{cfg.mode === 'freeQuota' ? '随缘到这家时使用' : '当前厂商'}）</label>
+          {provider.noKey && <p class="fine">Ollama 运行在你这台电脑上：不需要 API Key，Base URL 已自动填好并已连接本机拉取模型；识别/讲解前会先把模型预载进 GPU。</p>}
+          <label class="lbl">API Key（{provider.noKey ? '本机不需要' : cfg.mode === 'freeQuota' ? '随缘到这家时使用' : '当前厂商'}）</label>
           <div class="key-row">
-            <input class="input" type={showKey ? 'text' : 'password'} value={key} onInput={e => setKey((e.target as HTMLInputElement).value)} placeholder="粘贴你自己的 Key" autoComplete="off" spellcheck={false} />
-            <button class="text-btn tiny" onClick={() => setShowKey(v => !v)}>{showKey ? '隐藏' : '显示'}</button>
+            <input class="input" type={provider.noKey ? 'text' : (showKey ? 'text' : 'password')} readOnly={!!provider.noKey} value={key} onInput={e => setKey((e.target as HTMLInputElement).value)} placeholder={provider.noKey ? '本机不需要 Key' : '粘贴你自己的 Key'} autoComplete="off" spellcheck={false} />
+            {!provider.noKey && <button class="text-btn tiny" onClick={() => setShowKey(v => !v)}>{showKey ? '隐藏' : '显示'}</button>}
           </div>
           <label class="lbl">Base URL</label>
           <input class="input" value={baseUrl} onInput={e => setBaseUrl((e.target as HTMLInputElement).value)} placeholder={provider.baseUrl || 'https://…/v1'} spellcheck={false} />
           <div class="row-gap wrap">
-            <button class="btn sm" disabled={!key.trim() || busy === 'models'} onClick={() => { void fetchModels(); }}>{busy === 'models' ? '拉取中…' : '拉取模型列表'}</button>
-            <button class="btn sm" disabled={!key.trim() || busy === 'test'} onClick={async () => {
+            <button class="btn sm" disabled={(!key.trim() && !provider.noKey) || busy === 'models'} onClick={() => { void fetchModels(); }}>{busy === 'models' ? '连接中…' : provider.noKey ? '重新连接本机' : '拉取模型列表'}</button>
+            <button class="btn sm" disabled={(!key.trim() && !provider.noKey) || busy === 'test'} onClick={async () => {
               setBusy('test'); setMsg(null);
-              const r = await probeText(provider, key.trim(), (reasoning || vision).trim(), baseUrl.trim() || undefined); setBusy('');
+              const r = await probeText(provider, key.trim() || LOCAL_KEY, (reasoning || vision).trim(), baseUrl.trim() || undefined); setBusy('');
               if (!r.ok) { setMsg({ kind: 'bad', text: errText(r.error) }); return; }
               setMsg({ kind: 'ok', text: `连接成功（${r.ms} ms）。` });
             }}>{busy === 'test' ? '测试中…' : '测试连接'}</button>

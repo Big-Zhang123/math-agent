@@ -9,7 +9,8 @@ import { angleBisectorPoint, lineThroughIntersection, clipRayToBox, angleBisecto
 import { allowedKnowledge, getGradeInfo, shiftDate } from '../src/time';
 import { gate, analyzeText, buildProblem } from '../src/ai/pipeline';
 import { classifyModel, buildModelReport, recommendModels } from '../src/ai/modelFit';
-import { chat } from '../src/ai/client';
+import { chat, preloadModel, ollamaRoot, listModels } from '../src/ai/client';
+import { isDesktopOS } from '../src/platform';
 import type { ProviderDef } from '../src/contracts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -377,6 +378,63 @@ console.log('\n[10] 思考档位：各厂商预设配置 + low/default 请求体
     check('Anthropic low：新模型 thinking.adaptive + output_config.effort=low；4.5 用 thinking.enabled + budget_tokens=1024；default 不传', claude.b.thinking?.type === 'adaptive' && claude.b.output_config?.effort === 'low' && !has(claude.b, 'temperature') && claude45.b.thinking?.type === 'enabled' && claude45.b.thinking?.budget_tokens === 1024 && !has(claudeDef.b, 'thinking') && !has(claudeDef.b, 'output_config'), JSON.stringify(claude.b).slice(0, 180));
     const custom = await call('custom', 'my-model', 'low');
     check('自定义厂商：不注入任何思考参数，保留 temperature', custom.r.ok && !has(custom.b, 'thinking') && !has(custom.b, 'reasoning_effort') && custom.b.temperature === 0.1);
+  } finally {
+    globalThis.fetch = origFetch; console.warn = origWarn; console.info = origInfo;
+  }
+}
+
+console.log('\n[11] 本机 Ollama（桌面系统显示 / 自动连接 / 预载 GPU / 模型分类）');
+{
+  const presets = PROVIDERS as unknown as ProviderDef[];
+  const ollama = presets.find(p => p.id === 'ollama')!;
+  check('Ollama 预设：本机地址 127.0.0.1:11434/v1、noKey、仅桌面显示、调用前预载 GPU', !!ollama && ollama.baseUrl === 'http://127.0.0.1:11434/v1' && ollama.noKey === true && ollama.desktopOnly === true && ollama.autoPreload === true && ollama.keepAlive === '10m' && ollama.protocol === 'openai', JSON.stringify(ollama));
+  check('Ollama 不在免费额度随缘池里', !JSON.parse(readFileSync(resolve(root, 'src/data/providers.json'), 'utf8')).freeQuota.pool.includes('ollama'));
+  check('Ollama 根地址解析：去掉 /v1 保留其他路径', ollamaRoot('http://127.0.0.1:11434/v1') === 'http://127.0.0.1:11434' && ollamaRoot('http://localhost:11434/') === 'http://localhost:11434' && ollamaRoot('http://host:11434/ollama/v1') === 'http://host:11434/ollama');
+  // 平台判断：只有 Windows / Linux / macOS 显示
+  check('桌面系统识别：Windows 显示 Ollama', isDesktopOS({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36', platform: 'Win32', maxTouchPoints: 0 }) === true);
+  check('桌面系统识别：macOS 显示 Ollama', isDesktopOS({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15', platform: 'MacIntel', maxTouchPoints: 0 }) === true);
+  check('桌面系统识别：Linux 显示 Ollama', isDesktopOS({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36', platform: 'Linux x86_64', maxTouchPoints: 0 }) === true);
+  check('非桌面不显示：Android 手机 / iPhone / iPad / iPadOS 桌面 UA / ChromeOS', [
+    { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36', platform: 'Linux armv8l', maxTouchPoints: 5 },
+    { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', platform: 'iPhone', maxTouchPoints: 5 },
+    { userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', platform: 'iPad', maxTouchPoints: 5 },
+    { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15', platform: 'MacIntel', maxTouchPoints: 5 },
+    { userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36', platform: 'Linux x86_64', userAgentData: { platform: 'Chrome OS' }, maxTouchPoints: 0 },
+  ].every(n => isDesktopOS(n) === false));
+  // Ollama 模型分类
+  const om = ['qwen3-vl:8b', 'llama3.2-vision:11b', 'gemma3:12b', 'llava:13b', 'minicpm-v', 'moondream', 'gemma4:latest', 'mistral-small3.2'];
+  check('Ollama 视觉模型归为「识图 + 推理」', om.every(m => classifyModel(m).kind === 'both'), JSON.stringify(om.map(m => [m, classifyModel(m).kind])));
+  check('Ollama 纯文字模型归为「仅文字推理」，向量模型归为不支持', classifyModel('qwen3:8b').kind === 'text' && classifyModel('deepseek-r1:14b').kind === 'text' && classifyModel('nomic-embed-text').kind === 'unsupported' && classifyModel('all-minilm').kind === 'unsupported' && classifyModel('llama3.2:3b').kind === 'text');
+  const recO = recommendModels(['qwen3:8b', 'qwen3-vl:8b']);
+  check('Ollama 自动推荐：识图选视觉模型 qwen3-vl:8b，推理选文字模型 qwen3:8b', recO.vision === 'qwen3-vl:8b' && recO.reasoning === 'qwen3:8b', JSON.stringify(recO));
+  const recO2 = recommendModels(['gemma3:12b']);
+  check('只有一个多模态模型时：识图与推理都用它', recO2.vision === 'gemma3:12b' && recO2.reasoning === 'gemma3:12b', JSON.stringify(recO2));
+  // mock fetch：预载 / 列表 / 请求
+  const origFetch = globalThis.fetch; const origWarn = console.warn; const origInfo = console.info;
+  console.warn = () => {}; console.info = () => {};
+  const calls: Array<{ url: string; init: any }> = [];
+  try {
+    globalThis.fetch = (async (url: string, init: any) => {
+      calls.push({ url, init });
+      if (url.endsWith('/api/generate')) return new Response(JSON.stringify({ model: 'qwen3-vl:8b', response: '', done: true, done_reason: 'load' }), { status: 200 });
+      if (url.endsWith('/models')) return new Response(JSON.stringify({ object: 'list', data: [{ id: 'qwen3-vl:8b' }, { id: 'qwen3:8b' }, { id: 'nomic-embed-text' }] }), { status: 200 });
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '正常' }, finish_reason: 'stop' }] }), { status: 200 });
+    }) as never;
+    const pre = await preloadModel({ provider: ollama, apiKey: 'ollama', model: 'qwen3-vl:8b' });
+    const gen = calls.find(c => c.url === 'http://127.0.0.1:11434/api/generate');
+    const genBody = gen ? JSON.parse(gen.init.body) : {};
+    check('预载到 GPU：POST /api/generate {model, keep_alive:"10m"}，不带 prompt', pre.ok && !!gen && genBody.model === 'qwen3-vl:8b' && genBody.keep_alive === '10m' && !('prompt' in genBody), JSON.stringify(genBody));
+    calls.length = 0;
+    const lm = await listModels(ollama, '', 'http://127.0.0.1:11434/v1');
+    check('自动连接本机：GET /v1/models 无需 Key，返回模型列表', lm.ok && lm.models.includes('qwen3-vl:8b') && calls[0]?.url === 'http://127.0.0.1:11434/v1/models' && !('Authorization' in (calls[0]?.init.headers ?? {})), JSON.stringify(lm.models));
+    calls.length = 0;
+    const cr = await chat({ provider: ollama, apiKey: '', model: 'qwen3-vl:8b', messages: [{ role: 'user', content: 'hi' }], maxTokens: 128 });
+    const cb = JSON.parse(calls[0].init.body);
+    check('Ollama 对话请求：走 /v1/chat/completions、不带 Authorization、保留 temperature 与 max_tokens', cr.ok && calls[0].url === 'http://127.0.0.1:11434/v1/chat/completions' && !('Authorization' in calls[0].init.headers) && cb.temperature === 0.2 && cb.max_tokens === 128 && !('thinking' in cb), JSON.stringify({ headers: calls[0].init.headers, body: cb }).slice(0, 240));
+    // 连不上本机：给 Ollama 专用提示
+    globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as never;
+    const cm = await listModels(ollama, '', 'http://127.0.0.1:11434/v1');
+    check('连不上本机 Ollama：提示确认已启动、ollama pull 与 OLLAMA_ORIGINS', !cm.ok && cm.error?.code === 'CORS' && cm.error.hint.includes('启动 Ollama') && cm.error.hint.includes('OLLAMA_ORIGINS') && cm.error.hint.includes('127.0.0.1:11434'), cm.error?.hint);
   } finally {
     globalThis.fetch = origFetch; console.warn = origWarn; console.info = origInfo;
   }
