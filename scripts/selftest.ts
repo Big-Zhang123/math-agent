@@ -9,6 +9,7 @@ import { angleBisectorPoint, lineThroughIntersection, clipRayToBox, angleBisecto
 import { allowedKnowledge, getGradeInfo, shiftDate } from '../src/time';
 import { gate, analyzeText, buildProblem } from '../src/ai/pipeline';
 import { classifyModel, buildModelReport, recommendModels } from '../src/ai/modelFit';
+import { chat } from '../src/ai/client';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -228,6 +229,44 @@ console.log('\n[8] 渲染几何精度与动态公式动画');
   const noTime = parseScript(DEMO_MOTION_MD.replace('@time 0..12 step=0.05 unit=s\n', ''));
   const ntv = verifyScript(noTime, DEMO_MOTION_PROBLEM, { allowedIds: ids, sceneIds: mScene, system: 'angle' });
   check('有 @move 但缺 @time → E_SYNTAX / E_MOTION_BAD', !ntv.ok && ntv.issues.some(i => i.level === 'error'));
+}
+
+console.log('\n[9] AI 响应解析与空内容诊断（mock fetch）');
+{
+  const fakeProv = { id: 'fake', displayName: 'Fake', protocol: 'openai' as const, baseUrl: 'https://example.test/v1' };
+  const origFetch = globalThis.fetch;
+  const origWarn = console.warn, origInfo = console.info;
+  const mock = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const ask = () => chat({ provider: fakeProv, apiKey: 'x', model: 'fake-model', messages: [{ role: 'user', content: 'hi' }] });
+  console.warn = () => {}; console.info = () => {};
+  try {
+    globalThis.fetch = mock({ choices: [{ message: { role: 'assistant', content: '你好' }, finish_reason: 'stop' }] }) as never;
+    const r1 = await ask();
+    check('正常响应：取 message.content', r1.ok && r1.text === '你好');
+    globalThis.fetch = mock({ choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'stop' }] }) as never;
+    const r2 = await ask();
+    check('空 content：返回 EMPTY，提示含 finish_reason 与模型名', !r2.ok && r2.error?.code === 'EMPTY' && !!r2.error.hint.includes('finish_reason=stop') && r2.error.hint.includes('fake-model'), r2.error?.hint);
+    globalThis.fetch = mock({ choices: [{ message: { role: 'assistant', content: '', reasoning_content: 'long thinking...' }, finish_reason: 'length' }] }) as never;
+    const r3 = await ask();
+    check('只有 reasoning_content 且 length：提示“思考模型/输出 token 已用完”', !r3.ok && r3.error?.code === 'EMPTY' && r3.error.hint.includes('思考过程') && r3.error.hint.includes('输出 token 已用完'), r3.error?.hint);
+    globalThis.fetch = mock({ choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'content_filter' }] }) as never;
+    const r4 = await ask();
+    check('content_filter：提示安全审核拦截', !r4.ok && r4.error?.hint.includes('安全审核'), r4.error?.hint);
+    globalThis.fetch = mock({ error: { message: 'model not found', code: 404 } }) as never;
+    const r5 = await ask();
+    check('HTTP 200 但响应体带 error：按厂商报错返回', !r5.ok && r5.error?.hint.includes('厂商报错') && r5.error.hint.includes('model not found'), r5.error?.hint);
+    globalThis.fetch = mock({ choices: [{ text: 'legacy text' }] }) as never;
+    const r6 = await ask();
+    check('兼容旧格式 choices[0].text', r6.ok && r6.text === 'legacy text');
+    globalThis.fetch = mock({ choices: [] }) as never;
+    const r7 = await ask();
+    check('没有 choices：提示核对模型与 Base URL', !r7.ok && r7.error?.hint.includes('没有 choices') && r7.error.hint.includes('Base URL'), r7.error?.hint);
+    globalThis.fetch = (async () => new Response('<html>oops</html>', { status: 200 })) as never;
+    const r8 = await ask();
+    check('非 JSON 响应：提示检查 Base URL', !r8.ok && r8.error?.code === 'PARSE' && r8.error.hint.includes('Base URL'), r8.error?.hint);
+  } finally {
+    globalThis.fetch = origFetch; console.warn = origWarn; console.info = origInfo;
+  }
 }
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

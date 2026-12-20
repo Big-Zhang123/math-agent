@@ -1,8 +1,8 @@
-# 数学解题 Agent（单 HTML · 无服务器）
+﻿# 数学解题 Agent（单 HTML · 无服务器）
 
 拍一张数学题（或选图 / 选文件夹 / 手动输入）→ 先判断**是不是数学题**（不是就拦下）→ 自动进「角度系统 / 线段系统 / 数理系统」→ 按**当前日期已学过的知识**分步讲解；几何题在画板上同步高亮条件，并在每一步动画标出推导出来的新结论。
 
-- 交付物：**`math-agent.html`**（项目根目录，约 237 kB，单个文件）。同学之间互传这个文件，双击用浏览器打开即可（`file://`），不需要安装、不需要服务器、不需要账号。
+- 交付物：**`math-agent.html`**（项目根目录，约 240 kB，单个文件）。同学之间互传这个文件，双击用浏览器打开即可（`file://`），不需要安装、不需要服务器、不需要账号。
 - 源码构建产物：`dist/index.html`（同一份内容）。重新生成：`npm run build && npm run pack`。
 - 这个仓库里**没有任何 API Key**，也不会把你的照片、Key 发给任何“站长服务器”——因为没有服务器。
 
@@ -108,7 +108,7 @@
 ├─ docs/providers-matrix.md     # 2026-12-20 开发机历史探测记录（不在界面显示、不用于限制厂商）
 ├─ index.html / vite.config.ts / tsconfig.json / package.json
 ├─ scripts/
-│  ├─ selftest.ts               # 本地 Node 自测（92 项：知识日期、解析/原文、校验负例、复算、闸门 65 条、模型分类、几何精度与动态公式等）
+│  ├─ selftest.ts               # 本地 Node 自测（100 项：知识日期、解析/原文、校验负例、复算、闸门 65 条、模型分类、几何精度与动态公式等）
 │  ├─ pack.mjs                  # dist/index.html → math-agent.html
 │  ├─ e2e-edge.mjs              # 真实 Edge headless + CDP 端到端冒烟（file://，69 项）
 │  └─ e2e-seed.ts               # 生成历史记录种子（给 e2e 用）
@@ -147,7 +147,7 @@
 npm install            # 首次
 npm run dev            # 本地开发（Vite）
 npm run typecheck      # tsc --noEmit
-npm test               # 本地自测（92 项；含 65 条闸门集、Markdown 原文保留、模型分类、几何精度与动态公式动画，期望 0 失败）
+npm test               # 本地自测（100 项；含 65 条闸门集、Markdown 原文保留、模型分类、几何精度与动态公式动画，期望 0 失败）
 npm run build          # 构建单文件 dist/index.html（vite + vite-plugin-singlefile，无运行时 CDN）
 npm run pack           # 复制为根目录 math-agent.html（发给同学的就是它）
 npm run e2e            # 真实 Edge headless（file://）端到端冒烟 69 项；需要本机有 Edge/Chrome，可用 EDGE_PATH 指定

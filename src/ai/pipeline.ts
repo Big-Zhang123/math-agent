@@ -188,11 +188,14 @@ export async function recognize(rt: ProviderRuntime, imageDataUrl: string, clean
   const r = await chat({
     provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model,
     messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: parts }],
-    maxTokens: 4096, temperature: 0.1, signal, timeoutMs: 120000,
+    maxTokens: 8192, temperature: 0.1, signal, timeoutMs: 120000,
   });
   if (!r.ok) return { ok: false, error: r.error, raw: r.text };
   const ocr = extractJson<OCRResult>(r.text);
-  if (!ocr) return { ok: false, error: { code: 'PARSE', message: 'OCR JSON 解析失败', hint: '模型返回的不是合法 JSON，请重试或换一个模型。' }, raw: r.text };
+  if (!ocr) {
+    console.warn('[math-agent] OCR 返回不是合法 JSON', { model, length: r.text.length, snippet: r.text.slice(0, 400) });
+    return { ok: false, error: { code: 'PARSE', message: 'OCR JSON 解析失败', hint: '模型返回的不是合法 JSON（可能输出被截断，或这个模型不是识图模型）。请重试或换一个支持图片的模型。' }, raw: r.text };
+  }
   return { ok: true, ocr, raw: r.text, usage: r.usage };
 }
 

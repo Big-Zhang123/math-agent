@@ -1,7 +1,7 @@
-# 数学解题 Agent · 交接文档（HANDOVER）
+﻿# 数学解题 Agent · 交接文档（HANDOVER）
 
 > 交接日期：2026-12-20 ｜ 最初方案：`01-开发方案与可行性评估.md`（v2.3，仅本地保留、不入库）
-> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 92/92、真实 Edge `file://` E2E 69/69）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
+> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 100/100、真实 Edge `file://` E2E 69/69）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
 
 ---
 
@@ -11,15 +11,15 @@
 |---|---|
 | 直接体验成品 | 双击 `math-agent.html`（用 Edge / Chrome）→ 首次向导点「免费额度厂商」零填写进首页 → 点「看示例题」（静态题）或「看动态演示」（动角题，可拖 t / 播放动画），都不耗任何 AI 额度 |
 | 改代码后重新出包 | `npm install` → `npm run typecheck` → `npm test` → `npm run build` → `npm run pack` → `npm run e2e` |
-| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 237 kB，单文件、无 Key、无运行时 CDN） |
+| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 240 kB，单文件、无 Key、无运行时 CDN） |
 | 接真实模型 | 打开 `math-agent.html` → 设置（或首次向导）→ 选厂商 → 粘贴**你自己的** Key → 点「拉取模型列表」看三组模型分类并自动预选 → 「测试连接」→ 开始用 |
 | 看工程细节 | 设置 → 「工程数据（默认隐藏）」打开，解题页才显示每步 Markdown 原文、`@check` 结果、知识点与日期；默认界面完全干净 |
 
 **关键数字（2026-12-20 最后一次构建）**
 
-- `math-agent.html`：242,419 字节；`dist/index.html`：242.42 kB（gzip 81.38 kB），两者哈希一致。
+- `math-agent.html`：245,434 字节；`dist/index.html`：245.43 kB（gzip 82.49 kB），两者哈希一致。
 - `npm run typecheck`：通过。
-- `npm test`：**92 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
+- `npm test`：**100 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
 - `npm run e2e`（真实 Edge headless + CDP，`file://`）：**69 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
 - 产物正则扫描 `sk-…` / `AIza…`：0 命中；仓库与 HTML 中没有任何 API Key。
 
@@ -39,7 +39,7 @@
 ├─ package.json / package-lock.json # 脚本：dev / build / preview / typecheck / test / pack / e2e
 ├─ index.html / vite.config.ts / tsconfig.json
 ├─ scripts/
-│  ├─ selftest.ts                   # Node 本地自测（92 项；esbuild 打包后跑）
+│  ├─ selftest.ts                   # Node 本地自测（100 项；esbuild 打包后跑）
 │  ├─ e2e-edge.mjs                  # 真实 Edge headless + CDP 端到端冒烟（69 项，自行启动/关闭浏览器）
 │  ├─ e2e-seed.ts                   # E2E 用的历史记录种子生成
 │  └─ pack.mjs                      # dist/index.html → math-agent.html
@@ -177,8 +177,8 @@
 
 ### 4.1 已验证（离线可复现）
 
-- **自测 92 项**：知识日期/学制、示例脚本解析与校验、每步 Markdown 原文保留、表达式求值、校验器负例全部错误码、闸门逻辑、65 条闸门测试集、OCR→Problem、模型分类/推荐（含 `deepseek-v3` 纯文字、`qwen-vl-ocr` 识图、`gpt-4o-realtime-preview` 不支持、空列表等）；**`[8]` 几何精度与动态公式**：示例图 OM/ON 严格平分（误差 <1e-3°）、角平分线方向=单位方向之和且不受边长影响、中点/两直线交点解析精确、射线裁剪到边界、公式求值（角度制三角/优先级/幂右结合/未知量报错）、动态示例解析/校验、`t=8` 时 C=(581.03,287.88)、线段 OC 端点同步、∠AOC=48.0°、`t=5/12` 得 30°/72°、轨迹采样 25 点、未知变量 `E_MOTION_BAD`、数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`、缺 `@time` 报错。
-- **真实 Edge E2E 65 项**（`scripts/e2e-edge.mjs`，headless + CDP，`file://` 打开 `dist/index.html`，使用临时 profile）：
+- **自测 100 项**：知识日期/学制、示例脚本解析与校验、每步 Markdown 原文保留、表达式求值、校验器负例全部错误码、闸门逻辑、65 条闸门测试集、OCR→Problem、模型分类/推荐（含 `deepseek-v3` 纯文字、`qwen-vl-ocr` 识图、`gpt-4o-realtime-preview` 不支持、空列表等）；**`[8]` 几何精度与动态公式**：示例图 OM/ON 严格平分（误差 <1e-3°）、角平分线方向=单位方向之和且不受边长影响、中点/两直线交点解析精确、射线裁剪到边界、公式求值（角度制三角/优先级/幂右结合/未知量报错）、动态示例解析/校验、`t=8` 时 C=(581.03,287.88)、线段 OC 端点同步、∠AOC=48.0°、`t=5/12` 得 30°/72°、轨迹采样 25 点、未知变量 `E_MOTION_BAD`、数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`、缺 `@time` 报错；**`[9]` AI 响应解析与空内容诊断（mock fetch 8 项）**：正常 content、空 content 含 finish_reason/模型名、只有 reasoning_content 且 length → 思考模型提示、content_filter → 安全审核、HTTP 200 响应体带 error → 厂商报错、`choices[0].text` 旧格式、无 choices → 核对模型/Base URL、非 JSON → 检查 Base URL。
+- **真实 Edge E2E 69 项**（`scripts/e2e-edge.mjs`，headless + CDP，`file://` 打开 `dist/index.html`，使用临时 profile）：
   - **首页极简**：电脑 1280×900 下无 `.hero/.pill-row/.notes/.demo-card b/.demo-card p`，4 张入口卡片各带说明且最长 10 字、拖拽提示 19 字（均 ≤27）；手机首页无拖拽提示、卡片说明可见。
   - **三大类设备适配**：手机 390×844（`data-device=phone`；首页 3 入口、2 列大卡片；解题页 52px 底部箭头、无两侧箭头、滑动提示；派发 TouchEvent 验证左滑 S1→S2、右滑 S2→S1；设置抽屉满宽 390 且输入框 16px）；平板 820×1180（`tablet`；首页 4 入口 4 列；两侧 58px 悬浮箭头可见、底部 `.pager-btn` 隐藏、5 个圆点；点两侧箭头 S1→S2→S1；设置抽屉 540px）；电脑 1280×900（`desktop`；4 入口 4 列、无悬浮箭头、保留 Ctrl+V 提示）；
   - 首次向导厂商卡片只写名称（无“实测/直连/跨域/本机”等字样）→ 免费额度零填写进首页 → 配置写入 → 刷新持久化；
@@ -275,9 +275,10 @@
 7. **整页按手绘草稿重做**：一页纸、无卡片框、黄底高亮与彩色线、左右圆形翻页按钮、底部圆点进度（实心=看过/空心=没看过）；移除自动播放/倍速/滑块/大按钮；首页同步收简。
 8. **工程数据和工程反馈默认隐藏**，设置新增「工程数据」开关（每步 Markdown 原文 + `@check` 明细 + 校验/知识点/日期）；导出长图默认同步去工程内容；`Step.raw`。
 9. **渲染几何精度 + 动态公式动画**：`geometry.ts`（解析裁剪、角平分线单位向量和、交点/中点）与示例坐标精确标定；`## 运动`（`@time/@param/@move point|segment|angle`）公式引擎 `motion.ts`、校验器运动检查、`Figure` 动态层与实时角度标签、`SolveView` 时间条（动态演示/滑块/t）、首页「看动态演示」、prompts 增补动态题与比例要求；自测 92、E2E 56。
-10. **三大类设备适配**：`useDeviceKind`（phone / tablet / desktop，实时写 `data-device`）；手机 3 入口大卡片、底部 52px 箭头+滑动翻页、全屏抽屉与底部 KeySheet、安全区；平板两侧悬浮 58px 箭头、底部圆点、540px 侧边抽屉、4 入口大卡片；电脑保留键盘与拖拽；自测 92、E2E 65。
-11. **设置 → 界面大小**：四档（90% / 100% / 110% / 120%）整体 CSS `zoom` 缩放，写入 `AppConfig.uiScale`，`.seg-ui` 自适应换行；E2E 68。
+10. **三大类设备适配**：`useDeviceKind`（phone / tablet / desktop，实时写 `data-device`）；手机 3 入口大卡片、底部 52px 箭头+滑动翻页、全屏抽屉与底部 KeySheet、安全区；平板两侧悬浮 58px 箭头、底部圆点、540px 侧边抽屉、4 入口大卡片；电脑保留键盘与拖拽；自测 100、E2E 69。
+11. **设置 → 界面大小**：四档（90% / 100% / 110% / 120%）整体 CSS `zoom` 缩放，写入 `AppConfig.uiScale`，`.seg-ui` 自适应换行；E2E 69。
 12. **Git 版本控制**：初始化本地仓库、`origin` 指向 `https://github.com/Big-Zhang123/math-agent.git`；`01-开发方案与可行性评估.md` 仅本地保留、已列入 `.gitignore` 不入库；每次改动 `commit + push` 同步。
 13. **初始页极简**：删除首页 hero 标题/副标题、状态胶囊、示例区标题与段落、底部说明和顶栏副标题；只留入口卡片（每条说明 ≤27 字）、≤27 字拖拽提示和三个示例按钮；副标题隐藏后卡片说明在电脑/平板/手机都显示；E2E 69。
+14. **AI 响应诊断增强**（针对“厂商返回了空内容”）：`chat()` 先读文本再解析 JSON，识别 HTTP 200 响应体内的 `error` 字段、`choices[0].text` 旧格式；空内容时向浏览器控制台 `console.warn('[math-agent] 模型返回空内容', {...})` 打印 finish_reason / usage / reasoningLen / messageKeys / 响应片段，并按“只有思考内容（reasoning_content）/ finish_reason=length / content_filter / 没有 choices / 其他”区分提示；异常非 JSON、HTTP 失败、OCR 非 JSON 也写入控制台日志；识别阶段 maxTokens 由 4096 提升到 8192；自测新增 `[9]` 8 项（共 100 项）。
 
 — 完 —

@@ -63,9 +63,14 @@ export interface ChatOpts {
   timeoutMs?: number; signal?: AbortSignal;
 }
 
+function shortJson(v: unknown, max = 300): string {
+  try { return JSON.stringify(v).slice(0, max); } catch { return String(v).slice(0, max); }
+}
+
 export async function chat(o: ChatOpts): Promise<ChatResult> {
   const base = (o.baseUrl || o.provider.baseUrl).replace(/\/+$/, '');
   const url = o.provider.protocol === 'anthropic' ? `${base}/messages` : `${base}/chat/completions`;
+  console.info('[math-agent] AI 请求', { provider: o.provider.id, model: o.model, url });
   let body: Record<string, unknown>;
   if (o.provider.protocol === 'anthropic') {
     const sys = o.messages.filter(m => m.role === 'system').map(m => typeof m.content === 'string' ? m.content : '').join('\n\n');
@@ -93,22 +98,73 @@ export async function chat(o: ChatOpts): Promise<ChatResult> {
       try { detail = (await res.text()).slice(0, 300); } catch { /* ignore */ }
       const e = httpError(res.status);
       if (detail) e.message += ` — ${detail}`;
+      console.warn('[math-agent] AI 请求失败', { provider: o.provider.id, model: o.model, status: res.status, detail: detail.slice(0, 200) });
       return { ok: false, text: '', error: e };
     }
-    const data = await res.json();
+    let rawBody = '';
+    try { rawBody = await res.text(); } catch { /* ignore */ }
+    let data: any;
+    try { data = JSON.parse(rawBody); }
+    catch {
+      console.warn('[math-agent] 厂商返回的不是 JSON', { provider: o.provider.id, model: o.model, status: res.status, snippet: rawBody.slice(0, 200) });
+      return { ok: false, text: '', error: { code: 'PARSE', message: 'response is not json', hint: '厂商返回的不是合法 JSON（可能 Base URL 写错，或接口不兼容）。请检查 Base URL 或换一家厂商。' } };
+    }
+    // 少数厂商/中转会在 HTTP 200 的响应体里放 error 字段，这里也当成失败处理
+    if (data?.error) {
+      const em = data.error?.message || data.error?.code || shortJson(data.error, 180);
+      const status = Number(data.error?.code ?? data.error?.status) || undefined;
+      const he = httpError(status ?? 500);
+      he.message = `HTTP 200（响应体内报错） — ${shortJson(data.error, 220)}`;
+      he.hint = `厂商报错：${String(em).slice(0, 160)}。请检查 API Key / 模型名 / Base URL，或换一个模型。`;
+      console.warn('[math-agent] 厂商响应体内报错', { provider: o.provider.id, model: o.model, error: data.error });
+      return { ok: false, text: '', error: he };
+    }
     let text = '';
     let usage: ChatResult['usage'];
+    let finishReason: string | undefined;
+    let reasoningLen = 0;
+    let messageKeys: string[] = [];
     if (o.provider.protocol === 'anthropic') {
       text = (data.content ?? []).filter((b: { type: string }) => b.type === 'text').map((b: { text: string }) => b.text).join('');
       usage = { input: data.usage?.input_tokens, output: data.usage?.output_tokens };
+      finishReason = data.stop_reason;
+      reasoningLen = (data.content ?? []).filter((b: { type: string }) => b.type === 'thinking').map((b: { thinking?: string }) => b.thinking ?? '').join('').length;
     } else {
-      const msg = data.choices?.[0]?.message;
+      const choice = data.choices?.[0];
+      const msg = choice?.message;
+      messageKeys = msg && typeof msg === 'object' ? Object.keys(msg) : [];
+      finishReason = choice?.finish_reason;
       if (typeof msg?.content === 'string') text = msg.content;
-      else if (Array.isArray(msg?.content)) text = msg.content.map((p: { text?: string }) => p.text ?? '').join('');
+      else if (Array.isArray(msg?.content)) text = msg.content.map((p: { text?: string; content?: string } | string) => typeof p === 'string' ? p : (p?.text ?? p?.content ?? '')).join('');
+      else if (typeof choice?.text === 'string') text = choice.text; // 兼容旧版 completions 返回格式
+      else if (typeof data.output_text === 'string') text = data.output_text;
+      const reasoning = typeof msg?.reasoning_content === 'string' ? msg.reasoning_content : (typeof msg?.reasoning === 'string' ? msg.reasoning : '');
+      reasoningLen = reasoning.length;
       usage = { input: data.usage?.prompt_tokens, output: data.usage?.completion_tokens };
     }
-    if (!text.trim()) return { ok: false, text: '', error: { code: 'EMPTY', message: 'empty response', hint: '厂商返回了空内容，请重试或换一个模型。' } };
-    return { ok: true, text, usage };
+    if (text.trim()) return { ok: true, text, usage };
+
+    // 空内容：把响应结构写入控制台，并在提示里区分常见原因
+    console.warn('[math-agent] 模型返回空内容', {
+      provider: o.provider.id, model: o.model, url, finishReason, usage,
+      reasoningLen, messageKeys,
+      responseKeys: data && typeof data === 'object' ? Object.keys(data) : [],
+      choiceKeys: data?.choices?.[0] && typeof data.choices[0] === 'object' ? Object.keys(data.choices[0]) : [],
+      snippet: shortJson(data, 400),
+    });
+    let hint = '厂商返回了空内容，请重试或换一个模型。';
+    if (reasoningLen > 0) {
+      hint = `模型只返回了思考过程，没有给出最终回答${finishReason === 'length' ? '（输出 token 已用完）' : ''}。这是推理/思考模型的常见问题：请换一个非思考的识图/推理模型，或在厂商控制台关闭思考模式后重试。`;
+    } else if (finishReason === 'length' || finishReason === 'max_tokens') {
+      hint = '厂商返回了空内容：输出 token 达到上限（finish_reason=length）。请重试或换一个模型。';
+    } else if (finishReason === 'content_filter' || finishReason === 'refusal') {
+      hint = `厂商返回了空内容：被厂商的安全审核/拒答拦截（finish_reason=${finishReason}）。请换一张更清晰规范的题图，或换一个模型。`;
+    } else if (!data?.choices?.length && o.provider.protocol !== 'anthropic') {
+      hint = '厂商返回了空内容：响应里没有 choices（该模型可能不支持当前接口或图片输入，或 Base URL 指向了不兼容的端点）。请核对模型与 Base URL。';
+    } else {
+      hint += `（finish_reason=${finishReason ?? 'null'}，模型 ${o.model}；详细响应已打印到浏览器控制台）`;
+    }
+    return { ok: false, text: '', error: { code: 'EMPTY', message: 'empty response', hint } };
   } catch (e) {
     return { ok: false, text: '', error: classifyError(e) };
   } finally {
