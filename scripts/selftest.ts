@@ -364,6 +364,7 @@ console.log('\n[10] 思考档位：各厂商预设配置 + low/default 请求体
     const hy = await call('hunyuan', 'hunyuan-hy3', 'low');
     check('小米 MiMo low：thinking.enabled + reasoning_effort=low；default：thinking.disabled（识图不思考，不再耗光输出）；用 max_completion_tokens', mimo.b.thinking?.type === 'enabled' && mimo.b.reasoning_effort === 'low' && has(mimo.b, 'max_completion_tokens') && !has(mimo.b, 'max_tokens') && mimoDef.b.thinking?.type === 'disabled' && mimoDef.b.max_completion_tokens === 128);
     check('腾讯混元 low：thinking.enabled + reasoning_effort=low；default：disabled', hy.b.thinking?.type === 'enabled' && hy.b.reasoning_effort === 'low' && (await call('hunyuan', 'hunyuan-hy3', 'default')).b.thinking?.type === 'disabled');
+    check('思考模型的 solveMaxTokens 调大：MiMo=32768（max_completion_tokens 含思考+回答）、OpenAI=16384；其他默认 8192', pref('mimo').solveMaxTokens === 32768 && pref('openai').solveMaxTokens === 16384 && pref('deepseek').solveMaxTokens === undefined, JSON.stringify({ mimo: pref('mimo').solveMaxTokens, openai: pref('openai').solveMaxTokens }));
     const grok = await call('xai', 'grok-4.7', 'low');
     const grok3 = await call('xai', 'grok-3', 'low');
     check('xAI Grok low：grok-4.7 用 reasoning_effort=low；grok-3 不传思考参数', grok.b.reasoning_effort === 'low' && !has(grok3.b, 'reasoning_effort') && !has(grok.b, 'temperature'));

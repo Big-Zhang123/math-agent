@@ -110,7 +110,7 @@
 ├─ docs/thinking-config.md      # 各厂商思考档位（low/default）参数配置、模型特例与文档来源
 ├─ index.html / vite.config.ts / tsconfig.json / package.json
 ├─ scripts/
-│  ├─ selftest.ts               # 本地 Node 自测（125 项：知识日期、解析/原文、校验负例、复算、闸门 65 条、模型分类、几何精度与动态公式等）
+│  ├─ selftest.ts               # 本地 Node 自测（126 项：知识日期、解析/原文、校验负例、复算、闸门 65 条、模型分类、几何精度与动态公式等）
 │  ├─ pack.mjs                  # dist/index.html → math-agent.html
 │  ├─ e2e-edge.mjs              # 真实 Edge headless + CDP 端到端冒烟（file://，69 项）
 │  └─ e2e-seed.ts               # 生成历史记录种子（给 e2e 用）
@@ -149,7 +149,7 @@
 npm install            # 首次
 npm run dev            # 本地开发（Vite）
 npm run typecheck      # tsc --noEmit
-npm test               # 本地自测（125 项；含 65 条闸门集、Markdown 原文保留、模型分类、几何精度与动态公式动画，期望 0 失败）
+npm test               # 本地自测（126 项；含 65 条闸门集、Markdown 原文保留、模型分类、几何精度与动态公式动画，期望 0 失败）
 npm run build          # 构建单文件 dist/index.html（vite + vite-plugin-singlefile，无运行时 CDN）
 npm run pack           # 复制为根目录 math-agent.html（发给同学的就是它）
 npm run e2e            # 真实 Edge headless（file://）端到端冒烟 69 项；需要本机有 Edge/Chrome，可用 EDGE_PATH 指定

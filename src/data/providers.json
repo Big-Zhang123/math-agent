@@ -94,6 +94,7 @@
       "baseUrl": "https://api.xiaomimimo.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "",
       "maxTokensField": "max_completion_tokens",
+      "solveMaxTokens": 32768,
       "thinking": {
         "low": { "thinking": { "type": "enabled" }, "reasoning_effort": "low" },
         "default": { "thinking": { "type": "disabled" } }
@@ -119,6 +120,7 @@
       "baseUrl": "https://api.openai.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://platform.openai.com/",
       "maxTokensField": "max_completion_tokens",
+      "solveMaxTokens": 16384,
       "thinking": {
         "low": { "reasoning_effort": "low" },
         "default": { "reasoning_effort": "low" },

@@ -167,6 +167,8 @@ export interface ProviderDef {
   thinking?: ProviderThinking;
   /** 输出长度上限字段名：默认 max_tokens；部分厂商/推理模型只认 max_completion_tokens（如 MiMo、MiniMax、OpenAI 新模型） */
   maxTokensField?: 'max_tokens' | 'max_completion_tokens';
+  /** 讲解/修复请求的输出上限（思考内容 + 最终回答合计）；缺省 8192。思考模型需调大，否则思考过程会把额度耗光导致没有最终回答 */
+  solveMaxTokens?: number;
   models?: { vision?: string[]; reasoning?: string[] };
 }
 

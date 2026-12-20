@@ -233,6 +233,8 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
   const allowed = allowedKnowledge(today, enrollYear);
   const allowedIds = new Set(allowed.map(e => e.id));
   const sceneIds = sceneIdsFor(problem.figureSpec);
+  // 思考模型（如 MiMo）的输出上限同时限制「思考 + 回答」，8192 常被思考耗光导致没有最终回答；厂商可用 solveMaxTokens 调大
+  const solveMaxTokens = rt.provider.solveMaxTokens ?? 8192;
   const userContent = `【题目】\n${problem.stem}\n\n【条件列表】\n${problem.conditions.map(c => `${c.id}（${c.kind}）：${c.text}`).join('\n')}\n\n【子问题】\n${problem.subQuestions.map(q => `${q.label} ${q.text}`).join('\n')}\n\n【图形】${problem.hasFigure ? `\n有原图（figureMode=fromProblem）。可用元素 id：${[...sceneIds].join(', ')}\nfigureSpec: ${JSON.stringify(problem.figureSpec)}` : '无原图（figureMode=deriveOwn）。可用元素 id 由你按约定命名：点 pt_A…、线段 seg_AB、射线 ray_OA、角弧 arc_AOB、标签 label_…（数理系统不需要）'}`;
 
   const r = await chat({
@@ -241,7 +243,7 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
       { role: 'system', content: SYSTEM_PROMPT + '\n\n' + knowledgeBlock(allowed) },
       { role: 'user', content: userContent + '\n\n' + solvePrompt(problem.system, allowed, problem.hasFigure) },
     ],
-    maxTokens: 8192, temperature: 0.3, signal, timeoutMs: 300000, thinking: 'low',
+    maxTokens: solveMaxTokens, temperature: 0.3, signal, timeoutMs: 300000, thinking: 'low',
   });
   if (!r.ok) return { ok: false, error: r.error };
   const data = extractJson<{ system?: SystemKind; solutions?: SolutionDraft[] }>(r.text);
@@ -270,7 +272,7 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
           { role: 'assistant', content: md },
           { role: 'user', content: repairPrompt(errs) + '\n\n只输出修正后的 MathScript-MD 脚本。' },
         ],
-        maxTokens: 8192, temperature: 0.1, signal, timeoutMs: 300000, thinking: 'low',
+        maxTokens: solveMaxTokens, temperature: 0.1, signal, timeoutMs: 300000, thinking: 'low',
       });
       if (!rep.ok) break;
       md = stripFence(rep.text);

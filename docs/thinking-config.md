@@ -35,6 +35,8 @@
 > 说明：`default` 档的目标是「识图/探测时尽量不思考」——支持关闭思考的厂商（Seed、DeepSeek、GLM 一般模型、千问、MiMo、混元、Kimi K2.6、MiniMax M3 等）直接 `disabled/false`；不能彻底关闭的始终思考模型（GLM-5.3/5.4、Kimi K3/K2.7、MiniMax M4/M3.1-Flash、Grok 4.5+、OpenAI 推理模型）取该厂商可用的最低档（`low`/`minimal`）或 `{}`，避免默认高档位在识图阶段把输出 token 耗光。`low` 档用于讲解与修复回灌，取最低思考档位。模型名特例写在 `thinking.rules`（正则 `match`）。另外 MiMo V2.6、Kimi K3、Qwen3.5+/Qwen4、Seed 2.x、MiniMax M4、DeepSeek V4 等全模态思考模型在 `modelFit.ts` 中归为「识图 + 推理」，不再误判成仅文字。
 
 > 输出长度字段：MiMo、MiniMax、OpenAI 使用 `max_completion_tokens`（`providers.json` 的 `maxTokensField`），其余 OpenAI 兼容厂商与 Anthropic 使用 `max_tokens`。MiMo 的 `max_completion_tokens` 同时限制思考+回答，若设置过小会出现 `finish_reason=length` 且 `content` 为空。
+>
+> 输出额度：识图（`recognize`）与探测（`probeText`）按各自固定值发送；讲解/修复（`solveProblem`）使用 `ProviderDef.solveMaxTokens`（缺省 8192，MiMo=32768、OpenAI=16384）。MiMo V2.6 的 `max_completion_tokens` 默认 131072，识图关闭思考时 8192 足够，讲解开启思考时 32768 可容纳思考过程 + 1–3 份解法 JSON；若仍出现 `finish_reason=length` 且无最终回答，可在 `providers.json` 继续调大 `solveMaxTokens`。
 
 ## 3. 请求体合并示例
 
