@@ -47,6 +47,37 @@ export function parseDataPayload(text: string): DataPayload | null {
   };
 }
 
+/** 合并两份历史记录：按 id 去重、按时间从新到旧排序、最多保留 50 条（打开数据文件/导入备份时不会覆盖本机已有的做题记录）。 */
+export function mergeHistories(local: HistoryItem[], incoming: HistoryItem[]): HistoryItem[] {
+  const map = new Map<string, HistoryItem>();
+  // 先放文件/备份里的，再放本机的（同 id 以本机为准；两份都保留各自独有的记录）
+  for (const h of incoming ?? []) if (h && typeof h === 'object') map.set(String(h.id ?? `${h.ts}-${h.stem}`), h);
+  for (const h of local ?? []) if (h && typeof h === 'object') map.set(String(h.id ?? `${h.ts}-${h.stem}`), h);
+  return [...map.values()].sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0)).slice(0, 50);
+}
+
+/**
+ * 用数据文件/备份里的配置更新本机配置，但保留本机已经填好的东西：
+ * 各厂商的 Key / Base URL / 模型取并集（同厂商以文件为准，本机独有的继续保留）；
+ * 如果文件里当前厂商没带 Key 而本机有同一家的 Key，则保留本机的 Key。
+ */
+export function mergeCfgKeepLocal(local: AppConfig, incoming: Partial<AppConfig>): AppConfig {
+  const merged: AppConfig = {
+    ...local, ...incoming,
+    freePool: incoming.freePool?.length ? incoming.freePool : local.freePool,
+    keys: { ...(local.keys ?? {}), ...(incoming.keys ?? {}) },
+    baseUrls: { ...(local.baseUrls ?? {}), ...(incoming.baseUrls ?? {}) },
+    models: { ...(local.models ?? {}), ...(incoming.models ?? {}) },
+  };
+  if (!incoming.apiKey) {
+    const pid = merged.providerId;
+    const fromKeys = merged.keys?.[pid];
+    if (fromKeys) merged.apiKey = fromKeys;
+    else if (local.apiKey && local.providerId === pid) merged.apiKey = local.apiKey;
+  }
+  return merged;
+}
+
 // ---------------- File System Access API（桌面 Chromium） ----------------
 type AnyFileHandle = FileSystemFileHandle & {
   queryPermission?: (o: { mode: string }) => Promise<PermissionState>;

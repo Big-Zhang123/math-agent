@@ -7,7 +7,7 @@ import {
   type HistoryItem, type ProgressCfg, type UsageCfg,
 } from '../store';
 import {
-  buildDataPayload, downloadBackup, ensureWritePermission, getStoredHandle, parseDataPayload, pickOpenDataFile, pickSaveDataFile,
+  buildDataPayload, downloadBackup, ensureWritePermission, getStoredHandle, mergeCfgKeepLocal, mergeHistories, parseDataPayload, pickOpenDataFile, pickSaveDataFile,
   queryWritePermission, readBackupFile, readHandleText, setStoredHandle, supportsFileSystemAccess, writeHandleText, type DataPayload,
 } from '../persist';
 import { getGradeInfo, allowedKnowledge, knowledgeName, learnedDate } from '../time';
@@ -202,21 +202,23 @@ export function App() {
     setProgress(prev => { const next = { ...prev, ...patch }; saveProgress(next); return next; });
   }, []);
 
-  // 把数据文件/备份里的 Key、模型、历史写回应用状态与浏览器本地存档
+  // 把数据文件/备份里的 Key、模型、历史写回应用状态与浏览器本地存档。
+  // 合并而不是覆盖：本机之前填好的 Key/模型、做过的题（历史记录）都会保留（历史按 id 去重合并、按时间倒序、上限 50 条）。
   const applyDataPayload = useCallback((p: DataPayload): boolean => {
     const hasCfg = !!p.cfg && typeof p.cfg === 'object' && Object.keys(p.cfg).length > 0;
     const hasHist = Array.isArray(p.history) && p.history.length > 0;
     if (!hasCfg && !hasHist) return false;
+    const localCfg = loadCfg();
+    const localHist = loadHistory();
     if (hasCfg) {
-      const next: AppConfig = {
-        ...DEFAULT_CFG, ...p.cfg,
-        freePool: p.cfg.freePool?.length ? p.cfg.freePool : FREE_QUOTA.pool,
-        keys: p.cfg.keys ?? {}, baseUrls: p.cfg.baseUrls ?? {}, models: p.cfg.models ?? {},
-      } as AppConfig;
+      const next = mergeCfgKeepLocal({ ...DEFAULT_CFG, ...localCfg, freePool: localCfg.freePool?.length ? localCfg.freePool : FREE_QUOTA.pool }, p.cfg);
       saveCfg(next); setCfg(next);
       if (next.onboarded) setShowOnboard(false);
     }
-    if (hasHist) { const h = p.history.slice(0, 50); saveHistory(h); setHistory(h); }
+    if (hasHist) {
+      const merged = mergeHistories(localHist, p.history);
+      saveHistory(merged); setHistory(merged);
+    }
     return true;
   }, []);
 
@@ -289,10 +291,10 @@ export function App() {
       setFsHandle(h);
       const ok = await ensureWritePermission(h);
       setFsState(ok ? 'connected' : 'needs-permission');
-      if (ok) await fsWriteNow(h, { ...cfg, ...p.cfg } as AppConfig, p.history.length ? p.history : history);
+      // 合并后的配置与历史会由自动写入 effect 写回文件（不在这里用旧 state 覆盖）
     } catch (e) { if ((e as { name?: string })?.name !== 'AbortError') alert(`打开数据文件失败：${(e as Error)?.message ?? e}`); }
     setFsBusy(false);
-  }, [applyDataPayload, cfg, history, fsSupports]);
+  }, [applyDataPayload, fsSupports]);
   const onReconnectFile = useCallback(async () => {
     if (!fsHandle) return;
     const ok = await ensureWritePermission(fsHandle);
@@ -302,9 +304,8 @@ export function App() {
       const p = txt.trim() ? parseDataPayload(txt) : null;
       if (p) applyDataPayload(p);
       setFsState('connected');
-      await fsWriteNow(fsHandle);
     } catch (e) { alert(`读取数据文件失败：${(e as Error)?.message ?? e}`); }
-  }, [applyDataPayload, cfg, fsHandle, history]);
+  }, [applyDataPayload, fsHandle]);
   const onExportBackup = useCallback(() => {
     downloadBackup(buildDataPayload(cfg, history));
   }, [cfg, history]);
@@ -1661,7 +1662,7 @@ function Settings({ cfg, desktopOS, onSave, progress, onProgress, usage, onUsage
 
         <section class="set-sec" data-fs="1">
           <h4>本机数据文件（自动保存 Key 与历史）</h4>
-          <p class="fine">浏览器本地存档换浏览器、换一份 HTML 或清理缓存后可能丢。选一个电脑上的 JSON 文件后，填好的 API Key / 模型和做过的题会自动写进这个文件，下次打开同一个 HTML 自动读回。文件里的 Key 是明文，请只放在自己的电脑上；勾了「仅本次会话保存 Key」时不会把 Key 写进文件。</p>
+          <p class="fine">浏览器本地存档换浏览器、换一份 HTML 或清理缓存后可能丢。选一个电脑上的 JSON 文件后，填好的 API Key / 模型和做过的题会自动写进这个文件，下次打开同一个 HTML 自动读回。打开已有数据文件或导入备份时会与本机合并：本机之前填好的 Key/模型、做过的题（历史记录）都会保留，历史按时间合并去重（最多 50 条），不会覆盖丢失。文件里的 Key 是明文，请只放在自己的电脑上；勾了「仅本次会话保存 Key」时不会把 Key 写进文件。</p>
           {fs.state === 'connected' && <p class="msg ok" data-fs-status="connected">已连接：{fs.fileName}{fs.busy ? ' · 保存中…' : ' · 自动保存中'}{fs.savedAt ? `（最近写入 ${new Date(fs.savedAt).toLocaleTimeString()}）` : ''}</p>}
           {fs.state === 'needs-permission' && <p class="msg bad" data-fs-status="needs-permission">已记住数据文件 {fs.fileName}，但浏览器需要你点一下「重新授权并读取」才能继续读写。</p>}
           {fs.state === 'off' && <p class="muted small" data-fs-status="off">当前未连接数据文件（仅使用浏览器本地存档）。</p>}

@@ -14,7 +14,7 @@ import { chat, preloadModel, ollamaRoot, listModels } from '../src/ai/client';
 import { isDesktopOS } from '../src/platform';
 import { relayoutFigureSpec, figureLayoutNotes, enrichFigureLayout, figureFormulaLines } from '../src/render/layout';
 import { expandFigureEvidence, figIdsForStep, ghostFigIds, ghostCondIds, evidenceLabel, ghostEvidenceChips } from '../src/render/evidence';
-import { buildDataPayload, parseDataPayload, supportsFileSystemAccess } from '../src/persist';
+import { buildDataPayload, parseDataPayload, supportsFileSystemAccess, mergeHistories, mergeCfgKeepLocal } from '../src/persist';
 import { computePanelShifts, expandedPanelBoxes, boxesOverlap, makePanelOfPoint, nearestPanel } from '../src/render/panels';
 import type { MotionSpec, ProviderDef } from '../src/contracts';
 import { readFileSync } from 'node:fs';
@@ -692,6 +692,17 @@ console.log('\n[15] 依据翻译成角/线段名（不暴露引擎 id）+ 本机
   check('非数据文件 / 坏 JSON 不会被误导入', parseDataPayload('not json') === null && parseDataPayload('[]') === null && parseDataPayload('{"foo":1}') === null && parseDataPayload('{"cfg":{}}') !== null);
   check('兼容没有 app 标记的宽松备份（只有 cfg / history）', !!parseDataPayload(JSON.stringify({ cfg: { apiKey: 'sk-x' }, history: [] })));
   check('Node 环境没有 File System Access API：自动退回本地存档 + 导出/导入备份', supportsFileSystemAccess() === false);
+  // 打开数据文件 / 导入备份：本机已有历史记录与 Key 要保留（合并而不是覆盖）
+  const hA = { ...hist[0], id: 'local-new', ts: 300, stem: '本机新题' };
+  const hB = { ...hist[0], id: 'file-old', ts: 100, stem: '文件里的旧题' };
+  const mergedH = mergeHistories([hA, hist[0]], [hB, hist[0]]);
+  check('历史记录合并：本机与文件各自独有的题都保留、同 id 去重、按时间从新到旧排序', mergedH.length === 3 && mergedH[0].id === 'local-new' && mergedH[1].id === 'file-old' && mergedH[2].id === 'h1' && new Set(mergedH.map(h => h.id)).size === 3, JSON.stringify(mergedH.map(h => h.id)));
+  check('历史记录合并：超过 50 条时只保留最新 50 条', mergeHistories(Array.from({ length: 40 }, (_, i) => ({ ...hist[0], id: `L${i}`, ts: 1000 + i })), Array.from({ length: 40 }, (_, i) => ({ ...hist[0], id: `F${i}`, ts: 2000 + i }))).length === 50);
+  check('历史记录合并：文件/备份里没有历史时，本机历史原样保留', mergeHistories([hA, hist[0]], []).length === 2 && mergeHistories([], [hB]).length === 1);
+  const localCfg = { ...cfg, apiKey: 'sk-local', keys: { deepseek: 'sk-local', glm: 'sk-glm-local' }, baseUrls: { glm: 'http://local-glm' }, models: { glm: { vision: 'glm-4v', reasoning: 'glm-4' } } };
+  const fileCfg = { onboarded: true, mode: 'byok' as const, providerId: 'glm', apiKey: '', keys: { glm: 'sk-glm-file' }, models: { glm: { vision: 'glm-4v-plus', reasoning: 'glm-4-plus' } } };
+  const mc = mergeCfgKeepLocal(localCfg, fileCfg);
+  check('配置合并：文件里的当前厂商/模型生效，当前厂商 Key 自动补上，本机独有的 Key（deepseek）与各厂商模型不丢', mc.providerId === 'glm' && mc.keys.glm === 'sk-glm-file' && mc.keys.deepseek === 'sk-local' && mc.apiKey === 'sk-glm-file' && mc.models.glm.vision === 'glm-4v-plus', JSON.stringify({ providerId: mc.providerId, keys: mc.keys, apiKey: mc.apiKey }));
 }
 
 console.log('\n[16] 逐图重绘计划（多图例「基线点 + 公共顶点射线」按构型精确重排，不沿用估读坐标）');
