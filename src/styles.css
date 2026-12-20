@@ -863,3 +863,25 @@ html[data-device="phone"] .seg-ui .seg-btn { min-height: 44px; }
   .solve-left, .solve-right { width: 100% !important; max-width: none !important; }
 }
 
+
+/* ---------- 证据高亮：不铺背景色块，改用显眼的文字颜色 ---------- */
+.stem .hl-given.on, .solve-sec.q-card .stem .hl-given.on {
+  background: transparent !important;
+  border-bottom-color: transparent !important;
+  box-shadow: none !important;
+  color: #1d4ed8 !important;
+  font-weight: 700 !important;
+  padding: 0 1px !important;
+}
+.ref-chip.cond-ref { background: transparent !important; color: var(--ink-2); padding: 0 2px !important; }
+.ref-chip.cond-ref.on {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: #1d4ed8 !important;
+  font-weight: 700 !important;
+}
+.ghost-evidence { gap: 12px; }
+.ev-text { font-size: 13.5px; font-weight: 650; line-height: 1.5; }
+.ev-text.cond-ev { color: #1d4ed8; }
+.ev-text.fig-ev { color: #0f766e; }

@@ -83,6 +83,7 @@ export function pushHistory(item: HistoryItem): HistoryItem[] {
   try { localStorage.setItem(LS_HISTORY, JSON.stringify(list)); } catch { /* quota */ }
   return list;
 }
+export function saveHistory(list: HistoryItem[]) { try { localStorage.setItem(LS_HISTORY, JSON.stringify(list.slice(0, 50))); } catch { /* quota */ } }
 export function clearHistory() { try { localStorage.removeItem(LS_HISTORY); } catch { /* */ } }
 
 export function todayStr(p: ProgressCfg): string {

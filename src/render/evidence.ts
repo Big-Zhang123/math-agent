@@ -161,6 +161,55 @@ export function ghostCondIds(card: GhostCard | null | undefined, problem: Pick<P
   return out;
 }
 
+/**
+ * 思路卡「依据」里给用户看的图元名称：不暴露引擎内部 id（pt_X / label_5 / ray_XX 等），
+ * 统一翻译成对应的角（∠AOC）或线段（AB）；有角时优先只列角，线段题只列线段，都没有才退回到射线名。
+ */
+export function ghostEvidenceChips(card: GhostCard | null | undefined, spec: FigureSpec | null | undefined): string[] {
+  if (!card) return [];
+  const angles = new Set<string>();
+  const segs = new Set<string>();
+  const rays = new Set<string>();
+  const addAngle = (name: string) => { if (/^[A-Za-z]{3}$/.test(name)) angles.add(`∠${name}`); };
+  const addArcName = (name: string) => {
+    if (name.includes('>')) {
+      const [a, b] = name.split('>');
+      const ra = parseRayTok(a ?? ''), rb = parseRayTok(b ?? '');
+      if (ra && rb) addAngle(`${ra.p}${ra.v}${rb.p}`);
+    } else addAngle(name);
+  };
+  const consider = (raw: string) => {
+    const id = stripFig(raw ?? '');
+    let m: RegExpExecArray | null;
+    if ((m = /^arc_([A-Za-z]{3})$/.exec(id))) { addAngle(m[1]); return; }
+    if ((m = /^seg_([A-Za-z]{2})$/.exec(id))) { segs.add(m[1]); return; }
+    if ((m = /^ray_([A-Za-z]{2})$/.exec(id))) { rays.add(m[1]); return; }
+    // pt_XX / label_XX / 其他引擎内部 id 一律不展示
+  };
+  for (const f of card.fig ?? []) consider(f);
+  for (const o of card.ops) {
+    const tokens = o.match(/"[^"]*"|\S+/g) ?? [];
+    const op = tokens[0];
+    if ((op === 'arc' || op === 'split') && tokens[1]) addArcName(tokens[1].split(':')[0]);
+    else if ((op === 'arrow' || op === 'brace' || op === 'move') && tokens[1]) {
+      const [a, b] = tokens[1].split(/->|>/);
+      if (a && b) segs.add(`${a.trim()}${b.trim()}`);
+    } else if ((op === 'highlight' || op === 'dim') && tokens[1]) {
+      for (const t of tokens.slice(1).join(' ').split(',')) consider(t);
+    }
+  }
+  for (const m of card.caption.matchAll(/∠\s*([A-Za-z]{3})/g)) addAngle(m[1]);
+  // 只给了两条共顶点的射线（如 ray_OA、ray_OC）而没写角：翻译成它们夹出的角
+  if (!angles.size && rays.size === 2) {
+    const arr = [...rays];
+    const a = arr[0], b = arr[1];
+    if (a[0] === b[0]) addAngle(`${a[1]}${a[0]}${b[1]}`);
+  }
+  if (angles.size) return [...angles];
+  if (segs.size) return [...segs];
+  return [...rays];
+}
+
 /** 图上元素 id 的人话名字（给思路卡证据标签用）：arc_AOC → ∠AOC，seg_AB → AB，ray_OA → OA。 */
 export function evidenceLabel(id: string): string {
   const s = stripFig(id);

@@ -3,9 +3,13 @@ import type { AppConfig, Condition, FigureOp, GateResult, MotionSpec, OCRResult,
 import { SUBJECT_LABEL } from '../contracts';
 import {
   DEFAULT_CFG, DEFAULT_PROGRESS, DEFAULT_USAGE, DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM, FREE_QUOTA, PROVIDERS,
-  bumpUsage, clearHistory, loadCfg, loadHistory, loadProgress, loadUsage, pushHistory, saveCfg, saveProgress, todayStr,
+  bumpUsage, clearHistory, loadCfg, loadHistory, loadProgress, loadUsage, pushHistory, saveCfg, saveHistory, saveProgress, todayStr,
   type HistoryItem, type ProgressCfg, type UsageCfg,
 } from '../store';
+import {
+  buildDataPayload, downloadBackup, ensureWritePermission, getStoredHandle, parseDataPayload, pickOpenDataFile, pickSaveDataFile,
+  queryWritePermission, readBackupFile, readHandleText, setStoredHandle, supportsFileSystemAccess, writeHandleText, type DataPayload,
+} from '../persist';
 import { getGradeInfo, allowedKnowledge, knowledgeName, learnedDate } from '../time';
 import { fileToDataUrl, isImageFile, localQualityCheck, makeCleanView, type LoadedImage } from '../input/image';
 import { gate, buildProblem, recognize, runtimeFor, solveProblem, type LocalQuality, type SolvedScript } from '../ai/pipeline';
@@ -18,7 +22,7 @@ import { MathText, plainMath } from './mathText';
 import { exportLongImage } from './exportLongImage';
 import { isDesktopOS } from '../platform';
 import { figureFormulaLines } from '../render/layout';
-import { evidenceLabel, figIdsForStep, ghostCondIds, ghostFigIds } from '../render/evidence';
+import { figIdsForStep, ghostCondIds, ghostEvidenceChips, ghostFigIds } from '../render/evidence';
 
 /** 本机 Ollama 不需要真实 Key，自动填占位值（Ollama 会忽略 Authorization） */
 const LOCAL_KEY = 'ollama';
@@ -150,6 +154,15 @@ export function App() {
   const [progress, setProgress] = useState<ProgressCfg>(() => loadProgress());
   const [usage, setUsage] = useState<UsageCfg>(() => loadUsage());
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory());
+  // 本机数据文件：桌面 Chromium 自动读写 JSON 文件（Key/模型/历史）；其他浏览器用导出/导入备份
+  const [fsHandle, setFsHandle] = useState<FileSystemFileHandle | null>(null);
+  const [fsState, setFsState] = useState<'off' | 'connected' | 'needs-permission'>('off');
+  const [fsSavedAt, setFsSavedAt] = useState<number>(0);
+  const [fsBusy, setFsBusy] = useState(false);
+  const fsReadyRef = useRef(false);
+  const fsTimerRef = useRef<number | null>(null);
+  const fsSupports = useMemo(() => supportsFileSystemAccess(), []);
+  const fsFileName = fsHandle?.name ?? '';
   const [view, setView] = useState<View>(() => (loadCfg().onboarded ? 'home' : 'home'));
   const [showOnboard, setShowOnboard] = useState<boolean>(() => !loadCfg().onboarded);
   const [showSettings, setShowSettings] = useState(false);
@@ -187,6 +200,126 @@ export function App() {
   }, []);
   const updateProgress = useCallback((patch: Partial<ProgressCfg>) => {
     setProgress(prev => { const next = { ...prev, ...patch }; saveProgress(next); return next; });
+  }, []);
+
+  // 把数据文件/备份里的 Key、模型、历史写回应用状态与浏览器本地存档
+  const applyDataPayload = useCallback((p: DataPayload): boolean => {
+    const hasCfg = !!p.cfg && typeof p.cfg === 'object' && Object.keys(p.cfg).length > 0;
+    const hasHist = Array.isArray(p.history) && p.history.length > 0;
+    if (!hasCfg && !hasHist) return false;
+    if (hasCfg) {
+      const next: AppConfig = {
+        ...DEFAULT_CFG, ...p.cfg,
+        freePool: p.cfg.freePool?.length ? p.cfg.freePool : FREE_QUOTA.pool,
+        keys: p.cfg.keys ?? {}, baseUrls: p.cfg.baseUrls ?? {}, models: p.cfg.models ?? {},
+      } as AppConfig;
+      saveCfg(next); setCfg(next);
+      if (next.onboarded) setShowOnboard(false);
+    }
+    if (hasHist) { const h = p.history.slice(0, 50); saveHistory(h); setHistory(h); }
+    return true;
+  }, []);
+
+  // 启动：尽量请求持久化存储；若之前选过数据文件且仍有权限，自动读回 Key 与历史
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try { await (navigator as any).storage?.persist?.(); } catch { /* ignore */ }
+      try {
+        if (!fsSupports) { fsReadyRef.current = true; return; }
+        const h = await getStoredHandle();
+        if (!h || cancelled) { fsReadyRef.current = true; return; }
+        setFsHandle(h);
+        const perm = await queryWritePermission(h as any);
+        if (perm === 'granted') {
+          try {
+            const txt = await readHandleText(h as any);
+            const p = txt.trim() ? parseDataPayload(txt) : null;
+            if (p) applyDataPayload(p);
+            if (!cancelled) setFsState('connected');
+          } catch { if (!cancelled) setFsState('needs-permission'); }
+        } else if (!cancelled) setFsState('needs-permission');
+      } catch { if (!cancelled) setFsState('off'); }
+      fsReadyRef.current = true;
+    })();
+    return () => { cancelled = true; };
+  }, [applyDataPayload, fsSupports]);
+
+  // 已连接数据文件时：Key / 模型 / 历史一有变化就自动写入（防抖 500ms）
+  useEffect(() => {
+    if (!fsReadyRef.current || !fsHandle || fsState !== 'connected') return;
+    if (fsTimerRef.current) clearTimeout(fsTimerRef.current);
+    fsTimerRef.current = window.setTimeout(async () => {
+      try {
+        const perm = await queryWritePermission(fsHandle as any);
+        if (perm !== 'granted') { setFsState('needs-permission'); return; }
+        const ok = await writeHandleText(fsHandle as any, JSON.stringify(buildDataPayload(cfg, history), null, 2));
+        if (ok) setFsSavedAt(Date.now());
+      } catch { /* 写入失败保留本地存档，下次变化再试 */ }
+    }, 500);
+    return () => { if (fsTimerRef.current) clearTimeout(fsTimerRef.current); };
+  }, [cfg, history, fsHandle, fsState]);
+
+  const fsWriteNow = async (h: FileSystemFileHandle, nextCfg: AppConfig = cfg, nextHistory: HistoryItem[] = history) => {
+    try {
+      const ok = await writeHandleText(h as any, JSON.stringify(buildDataPayload(nextCfg, nextHistory), null, 2));
+      if (ok) setFsSavedAt(Date.now());
+      return ok;
+    } catch { return false; }
+  };
+  const onPickSaveFile = useCallback(async () => {
+    if (!fsSupports) return;
+    setFsBusy(true);
+    try {
+      const h = await pickSaveDataFile();
+      setFsHandle(h); setFsState('connected');
+      await fsWriteNow(h);
+    } catch (e) { if ((e as { name?: string })?.name !== 'AbortError') alert(`选择数据文件失败：${(e as Error)?.message ?? e}`); }
+    setFsBusy(false);
+  }, [cfg, history, fsSupports]);
+  const onPickOpenFile = useCallback(async () => {
+    if (!fsSupports) return;
+    setFsBusy(true);
+    try {
+      const h = await pickOpenDataFile();
+      const txt = await readHandleText(h);
+      const p = parseDataPayload(txt);
+      if (!p) { alert('这个文件不是 math-agent 的数据文件或备份，无法读取。'); setFsBusy(false); return; }
+      applyDataPayload(p);
+      setFsHandle(h);
+      const ok = await ensureWritePermission(h);
+      setFsState(ok ? 'connected' : 'needs-permission');
+      if (ok) await fsWriteNow(h, { ...cfg, ...p.cfg } as AppConfig, p.history.length ? p.history : history);
+    } catch (e) { if ((e as { name?: string })?.name !== 'AbortError') alert(`打开数据文件失败：${(e as Error)?.message ?? e}`); }
+    setFsBusy(false);
+  }, [applyDataPayload, cfg, history, fsSupports]);
+  const onReconnectFile = useCallback(async () => {
+    if (!fsHandle) return;
+    const ok = await ensureWritePermission(fsHandle);
+    if (!ok) { alert('没有拿到这个数据文件的读写权限，请再点一次「重新授权并读取」并在浏览器弹窗里选择允许。'); return; }
+    try {
+      const txt = await readHandleText(fsHandle);
+      const p = txt.trim() ? parseDataPayload(txt) : null;
+      if (p) applyDataPayload(p);
+      setFsState('connected');
+      await fsWriteNow(fsHandle);
+    } catch (e) { alert(`读取数据文件失败：${(e as Error)?.message ?? e}`); }
+  }, [applyDataPayload, cfg, fsHandle, history]);
+  const onExportBackup = useCallback(() => {
+    downloadBackup(buildDataPayload(cfg, history));
+  }, [cfg, history]);
+  const onImportBackup = useCallback(async (file: File) => {
+    try {
+      const txt = await readBackupFile(file);
+      const p = parseDataPayload(txt);
+      if (!p) { alert('这个文件不是 math-agent 的备份文件，无法读取。'); return; }
+      const ok = applyDataPayload(p);
+      if (!ok) alert('备份文件里没有可用的配置或历史记录。');
+    } catch (e) { alert(`导入备份失败：${(e as Error)?.message ?? e}`); }
+  }, [applyDataPayload]);
+  const onDetachFile = useCallback(() => {
+    setStoredHandle(null);
+    setFsHandle(null); setFsState('off'); setFsSavedAt(0);
   }, []);
 
   const providerOf = (id: string): ProviderDef => PROVIDERS.find(p => p.id === id) ?? PROVIDERS[0];
@@ -699,7 +832,8 @@ export function App() {
       </main>
 
       {showOnboardNow && <Onboarding cfg={cfg} desktopOS={desktopOS} onSave={updateCfg} onDone={() => { setShowOnboard(false); }} onSkip={() => { updateCfg({ onboarded: true }); setShowOnboard(false); }} />}
-      {showSettings && <Settings cfg={cfg} desktopOS={desktopOS} onSave={updateCfg} progress={progress} onProgress={updateProgress} usage={usage} onUsage={setUsage} today={today} enrollYear={enrollYear} onClose={() => setShowSettings(false)} onClearedAll={goHome} />}
+      {showSettings && <Settings cfg={cfg} desktopOS={desktopOS} onSave={updateCfg} progress={progress} onProgress={updateProgress} usage={usage} onUsage={setUsage} today={today} enrollYear={enrollYear} onClose={() => setShowSettings(false)} onClearedAll={goHome}
+        fs={{ state: fsState, fileName: fsFileName, savedAt: fsSavedAt, supports: fsSupports, busy: fsBusy, onPickSave: onPickSaveFile, onPickOpen: onPickOpenFile, onReconnect: onReconnectFile, onExport: onExportBackup, onImport: onImportBackup, onDetach: onDetachFile }} />}
       {pending && (
         <KeySheet providerId={pending.providerId} cfg={cfg} onClose={() => { setPending(null); }} onSaved={onKeySaved} />
       )}
@@ -830,9 +964,10 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
       const cond = condMap[c];
       if (cond && /^C\d+$/.test(c)) conds.push(cond.quote || cond.text);
     }
-    const figs = ghostFigActive.map(evidenceLabel).filter((s, i, a) => s && a.indexOf(s) === i);
+    // 图上证据只翻译成角/线段名（不展示引擎内部 id / 点标签）
+    const figs = ghostEvidenceChips(currentGhost, problem.figureSpec);
     return [...conds, ...figs];
-  }, [currentGhost, ghostConds, ghostFigActive, condMap]);
+  }, [currentGhost, ghostConds, problem, condMap]);
   const stepHighlight = new Set(step?.focus?.steps ?? []);
   step?.reasons.forEach(r => r.refs.forEach(ref => { if (/^S\d+$/.test(ref)) stepHighlight.add(ref); }));
 
@@ -961,7 +1096,7 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
                 <div class="ghost-evidence refs" aria-label="思路依据">
                   <span class="ghost-evidence-lbl">依据</span>
                   {ghostRefChips.map((t, i) => (
-                    <span key={i} class={`ref-chip ${i < [...ghostConds].filter(c => /^C\d+$/.test(c)).length ? 'cond-ref on' : 'fig-ref on'}`}>{t}</span>
+                    <span key={i} class={`ev-text ${i < [...ghostConds].filter(c => /^C\d+$/.test(c)).length ? 'cond-ev' : 'fig-ev'}`}>{t}</span>
                   ))}
                 </div>
               )}
@@ -1433,9 +1568,17 @@ function KeySheet({ providerId, cfg, onClose, onSaved }: {
 }
 
 // ============================ 设置 ============================
-function Settings({ cfg, desktopOS, onSave, progress, onProgress, usage, onUsage, today, enrollYear, onClose, onClearedAll }: {
+export interface SettingsFsProps {
+  state: 'off' | 'connected' | 'needs-permission';
+  fileName: string; savedAt: number; supports: boolean; busy: boolean;
+  onPickSave: () => void | Promise<void>; onPickOpen: () => void | Promise<void>; onReconnect: () => void | Promise<void>;
+  onExport: () => void; onImport: (file: File) => void | Promise<void>; onDetach: () => void;
+}
+
+function Settings({ cfg, desktopOS, onSave, progress, onProgress, usage, onUsage, today, enrollYear, onClose, onClearedAll, fs }: {
   cfg: AppConfig; desktopOS: boolean; onSave: (p: Partial<AppConfig>) => void; progress: ProgressCfg; onProgress: (p: Partial<ProgressCfg>) => void;
   usage: UsageCfg; onUsage: (u: UsageCfg) => void; today: string; enrollYear: number; onClose: () => void; onClearedAll: () => void;
+  fs: SettingsFsProps;
 }) {
   const visibleProviders = PROVIDERS.filter(p => !p.desktopOnly || desktopOS);
   const [sel, setSel] = useState(() => (visibleProviders.some(p => p.id === cfg.providerId) ? cfg.providerId : 'seed'));
@@ -1514,6 +1657,24 @@ function Settings({ cfg, desktopOS, onSave, progress, onProgress, usage, onUsage
           {cfg.mode === 'freeQuota' && (
             <p class="fine">解题时从免费额度厂商池里随机选一家：当前池 {cfg.freePool.map(id => PROVIDERS.find(p => p.id === id)?.displayName ?? id).join('、')}。上次能用：{cfg.lastGoodProvider ? PROVIDERS.find(p => p.id === cfg.lastGoodProvider)?.displayName ?? cfg.lastGoodProvider : '还没有'}。{cfg.lastGoodProvider && <button class="text-btn tiny" onClick={() => { onSave({ lastGoodProvider: undefined, activeProviderHint: undefined } as Partial<AppConfig>); setMsg({ kind: 'ok', text: '已清除“上次能用”，下次会重新随机。' }); }}>换一家随缘</button>}</p>
           )}
+        </section>
+
+        <section class="set-sec" data-fs="1">
+          <h4>本机数据文件（自动保存 Key 与历史）</h4>
+          <p class="fine">浏览器本地存档换浏览器、换一份 HTML 或清理缓存后可能丢。选一个电脑上的 JSON 文件后，填好的 API Key / 模型和做过的题会自动写进这个文件，下次打开同一个 HTML 自动读回。文件里的 Key 是明文，请只放在自己的电脑上；勾了「仅本次会话保存 Key」时不会把 Key 写进文件。</p>
+          {fs.state === 'connected' && <p class="msg ok" data-fs-status="connected">已连接：{fs.fileName}{fs.busy ? ' · 保存中…' : ' · 自动保存中'}{fs.savedAt ? `（最近写入 ${new Date(fs.savedAt).toLocaleTimeString()}）` : ''}</p>}
+          {fs.state === 'needs-permission' && <p class="msg bad" data-fs-status="needs-permission">已记住数据文件 {fs.fileName}，但浏览器需要你点一下「重新授权并读取」才能继续读写。</p>}
+          {fs.state === 'off' && <p class="muted small" data-fs-status="off">当前未连接数据文件（仅使用浏览器本地存档）。</p>}
+          <div class="row-gap wrap">
+            {fs.supports && <button class="btn sm" data-fs-act="save" disabled={fs.busy} onClick={() => { void fs.onPickSave(); }}>新建 / 选择数据文件</button>}
+            {fs.supports && <button class="btn sm" data-fs-act="open" disabled={fs.busy} onClick={() => { void fs.onPickOpen(); }}>打开已有数据文件</button>}
+            {fs.supports && fs.state === 'needs-permission' && <button class="btn primary sm" data-fs-act="reauth" onClick={() => { void fs.onReconnect(); }}>重新授权并读取</button>}
+            <button class="btn ghost sm" data-fs-act="export" onClick={fs.onExport}>导出备份 JSON</button>
+            <label class="btn ghost sm" style={{ cursor: 'pointer' }}>导入备份 JSON<input type="file" data-fs-act="import" accept="application/json,.json" style={{ display: 'none' }} onChange={e => { const inp = e.target as HTMLInputElement; const f = inp.files?.[0]; if (f) { void fs.onImport(f); inp.value = ''; } }} /></label>
+            {fs.supports && fs.state !== 'off' && <button class="text-btn tiny" data-fs-act="detach" onClick={fs.onDetach}>断开数据文件</button>}
+          </div>
+          {!fs.supports && <p class="fine">当前浏览器不支持直接读写电脑上的文件（例如手机浏览器、Safari、Firefox）：可以用「导出备份 JSON」保存 Key 与历史记录，下次用「导入备份 JSON」恢复；浏览器本地存档仍会自动保存。</p>}
+          {fs.supports && <p class="fine">桌面 Chrome / Edge：首次点「新建 / 选择数据文件」后在系统保存框里选位置（文件会保存到电脑上）；之后每次改动 Key、模型或做完一道题都会自动写入；下次打开同一个 HTML 时自动读回，必要时点一下「重新授权并读取」即可。</p>}
         </section>
 
         <section class="set-sec">

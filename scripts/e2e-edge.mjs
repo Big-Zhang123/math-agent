@@ -225,19 +225,25 @@ try {
   ok('思路层 @ghost 只画方向（图上元素存在、标签不含真实数字 45/90）',
     (await ev(`document.querySelectorAll('.ghost-arc, .ghost-arrow, .ghost-ray, .ghost-label').length`)) >= 1
     && (await ev(`(() => { const t = [...document.querySelectorAll('.ghost-label')].map(e => e.textContent).join(' '); return !/45|90/.test(t); })()`)));
-  const ideaLink = await ev(`(() => ({
-    ev: [...document.querySelectorAll('.ghost-evidence .ref-chip')].map(e => e.textContent),
-    stemOn: [...document.querySelectorAll('.stem .hl-given.on')].map(e => e.textContent),
-    dimArcs: document.querySelectorAll('.angle-arc.is-dim').length,
-    activeRays: document.querySelectorAll('.fig-ray.is-active').length,
-    dimRays: document.querySelectorAll('.fig-ray.is-dim').length,
-    ghostStroke: getComputedStyle(document.querySelector('.ghost-arc')).stroke,
-  }))()`);
+  const ideaLink = await ev(`(() => {
+    const on = document.querySelector('.stem .hl-given.on'); const cs = on ? getComputedStyle(on) : null;
+    return {
+      ev: [...document.querySelectorAll('.ghost-evidence .ev-text')].map(e => e.textContent),
+      stemOn: [...document.querySelectorAll('.stem .hl-given.on')].map(e => e.textContent),
+      dimArcs: document.querySelectorAll('.angle-arc.is-dim').length,
+      activeRays: document.querySelectorAll('.fig-ray.is-active').length,
+      dimRays: document.querySelectorAll('.fig-ray.is-dim').length,
+      ghostStroke: getComputedStyle(document.querySelector('.ghost-arc')).stroke,
+      onBg: cs?.backgroundColor || '', onColor: cs?.color || '',
+    };
+  })()`);
   ok('思路动画关联图纸与题干证据：思路卡的图上元素高亮/其余变暗，题干高亮对应条件并列出「依据」',
     ideaLink.activeRays >= 3 && ideaLink.dimArcs >= 1 && ideaLink.dimRays >= 1 && ideaLink.ghostStroke === 'rgb(37, 99, 235)'
     && ideaLink.stemOn.some(t => t.includes('∠AOB = 90°')) && ideaLink.stemOn.some(t => t.includes('OC 在 ∠AOB 的内部'))
-    && ideaLink.ev.some(t => t.includes('∠AOB = 90°')) && ideaLink.ev.some(t => t.includes('∠AOB')) && ideaLink.ev.some(t => t === 'OA'),
+    && ideaLink.ev.some(t => t.includes('∠AOB = 90°')) && ideaLink.ev.some(t => t.includes('∠AOB')),
     JSON.stringify(ideaLink).slice(0, 300));
+  ok('「依据」里的图上证据翻译成角名（∠AOB/∠AOC/∠COB），不暴露 label_/pt_ 等引擎 id 或散点字母', ideaLink.ev.some(t => t === '∠AOB') && ideaLink.ev.some(t => t === '∠AOC') && ideaLink.ev.filter(t => !t.includes('∠AOB = 90°') && !t.includes('OC 在 ∠AOB')).every(t => t.startsWith('∠')) && !ideaLink.ev.some(t => /label_|pt_|^[A-Z]$/.test(t)), JSON.stringify(ideaLink.ev));
+  ok('文字高亮不用背景色块：题干被标记的条件改为显眼字体颜色（蓝色加粗、背景透明）', ideaLink.onBg === 'rgba(0, 0, 0, 0)' && ideaLink.onColor === 'rgb(29, 78, 216)', JSON.stringify({ bg: ideaLink.onBg, color: ideaLink.onColor }));
   const next = `(() => { const b = document.querySelector('.pager-btn.next'); if (!b || b.disabled) return false; b.click(); return true; })()`;
   const prevBtn = `(() => { const b = document.querySelector('.pager-btn.prev'); if (!b || b.disabled) return false; b.click(); return true; })()`;
   const lastDot = `(() => { const d = [...document.querySelectorAll('.pager-dot')]; d[d.length - 1]?.click(); return d.length; })()`;
@@ -362,6 +368,8 @@ try {
   await ev(`document.querySelector('button[title="设置"]')?.click(); true`); await sleep(500);
   const setTxt = await ev(`document.querySelector('.settings')?.innerText.slice(0, 1500) || ''`);
   ok('设置面板打开（界面大小 / 运行模式 / 厂商 / 工程数据 / 日期 / 用量）', setTxt.includes('界面大小') && setTxt.includes('运行模式') && setTxt.includes('工程数据（默认隐藏）') && setTxt.includes('学习进度与日期') && setTxt.includes('本机用量'));
+  const fsPanel = await ev(`(() => { const sec = document.querySelector('.settings [data-fs]'); return { txt: sec?.innerText || '', acts: [...document.querySelectorAll('.settings [data-fs-act]')].map(e => e.getAttribute('data-fs-act')), status: document.querySelector('.settings [data-fs-status]')?.getAttribute('data-fs-status') || '', hasInput: !!document.querySelector('.settings input[data-fs-act="import"]') }; })()`);
+  ok('设置里有「本机数据文件」：可新建/选择、打开、导出备份、导入备份；未连接时显示本地存档状态', fsPanel.txt.includes('本机数据文件') && fsPanel.acts.includes('save') && fsPanel.acts.includes('open') && fsPanel.acts.includes('export') && fsPanel.acts.includes('import') && fsPanel.hasInput && fsPanel.status === 'off' && fsPanel.txt.includes('自动写进这个文件'), JSON.stringify({ acts: fsPanel.acts, status: fsPanel.status }).slice(0, 200));
   // 界面大小调整：120% / 90% 立即缩放并写入本机配置，最后恢复标准 100%
   const uiBtns = await ev(`document.querySelectorAll('.settings button[data-ui-scale]').length`);
   await ev(`document.querySelector('.settings button[data-ui-scale="1.2"]')?.click(); true`); await sleep(300);
@@ -373,7 +381,7 @@ try {
   await ev(`document.querySelector('.settings button[data-ui-scale="1"]')?.click(); true`); await sleep(300);
   const zoom1 = await ev(`({ zoom: getComputedStyle(document.documentElement).zoom, cfg: JSON.parse(localStorage.getItem('mathagent.cfg.v1') || '{}').uiScale })`);
   ok('界面大小恢复标准 100%', zoom1.zoom === '1' && zoom1.cfg === 1, JSON.stringify(zoom1));
-  const beforeCnt = await ev(`document.querySelector('.settings .muted.small')?.innerText || ''`);
+  const beforeCnt = await ev(`[...document.querySelectorAll('.settings .muted.small')].map(e => e.innerText || '').find(t => /允许 \\d+ 条知识/.test(t)) || ''`);
   await ev(`(() => { const el = document.querySelector('.settings input[type=date]'); el.value = '2026-12-23'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   await sleep(500);
   const afterTxt = await ev(`[...document.querySelectorAll('.settings p')].map(p => p.innerText).join(' | ')`);

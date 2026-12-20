@@ -12,7 +12,8 @@ import { classifyModel, buildModelReport, recommendModels } from '../src/ai/mode
 import { chat, preloadModel, ollamaRoot, listModels } from '../src/ai/client';
 import { isDesktopOS } from '../src/platform';
 import { relayoutFigureSpec, figureLayoutNotes, enrichFigureLayout, figureFormulaLines } from '../src/render/layout';
-import { expandFigureEvidence, figIdsForStep, ghostFigIds, ghostCondIds, evidenceLabel } from '../src/render/evidence';
+import { expandFigureEvidence, figIdsForStep, ghostFigIds, ghostCondIds, evidenceLabel, ghostEvidenceChips } from '../src/render/evidence';
+import { buildDataPayload, parseDataPayload, supportsFileSystemAccess } from '../src/persist';
 import { computePanelShifts, expandedPanelBoxes, boxesOverlap, makePanelOfPoint, nearestPanel } from '../src/render/panels';
 import type { MotionSpec, ProviderDef } from '../src/contracts';
 import { readFileSync } from 'node:fs';
@@ -621,6 +622,36 @@ console.log('\n[14] 动态多图例防重叠：把运动轨迹（含转到平角
   check('点归属图例：P 在图2、O 在图1；nearestPanel 能把图外标签归到最近的图例', ofPoint('P') === 1 && ofPoint('O') === 0 && nearestPanel(twoScene.panels, 950, 700) === 1 && nearestPanel(twoScene.panels, 60, 400) === 0);
   // 图名随平移后的图例移动：平移量足够让「图2」的图名也离开图1 占地
   check('图例平移量一致作用于图内点/射线/弧与运动层（同一 dx/dy）', layout.dx[1] === layout.dx[layout.movingIndex] && layout.dy.every(y => y === 0));
+}
+
+console.log('\n[15] 依据翻译成角/线段名（不暴露引擎 id）+ 本机数据文件读写数据');
+{
+  const P = (id: string, x: number, y: number) => ({ id, x, y, label: id, source: 'printed' as const });
+  const segSpec = { points: [P('A', 0.2, 0.5), P('B', 0.8, 0.5), P('M', 0.5, 0.5)], elements: [{ type: 'segment' as const, from: 'A', to: 'B', source: 'printed' as const }, { type: 'segment' as const, from: 'A', to: 'M', source: 'printed' as const }, { type: 'segment' as const, from: 'M', to: 'B', source: 'printed' as const }] };
+  const g1 = parseScript(DEMO_MD).ghosts[0];
+  const chips1 = ghostEvidenceChips(g1, DEMO_PROBLEM.figureSpec);
+  check('思路卡依据：角度题翻译成角名（∠AOB/∠AOC/∠COB），不出现 label_/pt_ 等引擎 id 或散点字母', chips1.includes('∠AOB') && chips1.includes('∠AOC') && chips1.includes('∠COB') && chips1.every(t => t.startsWith('∠')) && !chips1.some(t => /label_|pt_|^[A-Z]$/.test(t)), JSON.stringify(chips1));
+  const g2 = parseScript(DEMO_MD).ghosts[1];
+  const chips2 = ghostEvidenceChips(g2, DEMO_PROBLEM.figureSpec);
+  check('思路卡依据（角平分线）：只列出 ∠AOC、∠BOC，不列射线/点/标签', chips2.includes('∠AOC') && chips2.includes('∠BOC') && chips2.every(t => t.startsWith('∠')), JSON.stringify(chips2));
+  const segGhost = { id: 'G1', caption: 'AM 与 MB 一样长，合起来是 AB。', ops: ['brace A>B "整段"'], fig: ['seg_AM', 'seg_MB', 'pt_M', 'label_5', 'label_6', 'ray_PM'], line: 1 };
+  const chips3 = ghostEvidenceChips(segGhost, segSpec as any);
+  check('思路卡依据（线段题）：翻译成线段名 AM、MB、AB，不出现点名/引擎 id', chips3.includes('AM') && chips3.includes('MB') && chips3.includes('AB') && !chips3.some(t => /label_|pt_|^[A-Z]$|ray_/.test(t)), JSON.stringify(chips3));
+  const rayOnly = { id: 'G2', caption: '看这两条射线。', ops: [], fig: ['ray_OA', 'ray_OC'], line: 1 };
+  check('只给两条共顶点的射线时，翻译成它们夹出的角 ∠AOC', ghostEvidenceChips(rayOnly, DEMO_PROBLEM.figureSpec).join(',') === '∠AOC');
+  // 数据文件 payload
+  const cfg = { onboarded: true, mode: 'byok' as const, providerId: 'deepseek', apiKey: 'sk-test-secret', baseUrl: 'https://api.deepseek.com/v1', visionModel: 'deepseek-vl', reasoningModel: 'deepseek-chat', sessionOnly: false, freePool: ['seed'], keys: { deepseek: 'sk-test-secret' }, baseUrls: {}, models: {} };
+  const hist = [{ id: 'h1', ts: 1, stem: '测试题', system: 'angle' as const, answer: '45°', problem: DEMO_PROBLEM, solutions: [] }];
+  const payload = buildDataPayload(cfg, hist);
+  check('数据文件内容：包含已填好的 Key、Base URL、模型与历史记录', payload.app === 'math-agent' && payload.cfg.apiKey === 'sk-test-secret' && payload.cfg.reasoningModel === 'deepseek-chat' && payload.cfg.keys?.deepseek === 'sk-test-secret' && payload.history.length === 1 && payload.history[0].stem === '测试题' && typeof payload.savedAt === 'string');
+  const roundTrip = parseDataPayload(JSON.stringify(payload));
+  check('数据文件解析：往返一致（Key / 模型 / 历史都能读回）', !!roundTrip && roundTrip.cfg.apiKey === 'sk-test-secret' && roundTrip.cfg.baseUrl === 'https://api.deepseek.com/v1' && roundTrip.history.length === 1 && roundTrip.history[0].id === 'h1');
+  const sess = buildDataPayload({ ...cfg, sessionOnly: true }, hist);
+  check('勾了「仅本次会话保存 Key」：写进数据文件的配置不包含 Key', !('apiKey' in sess.cfg) && Object.keys(sess.cfg.keys ?? {}).length === 0 && sess.cfg.sessionOnly === true);
+  check('历史记录只保留最近 50 条', buildDataPayload(cfg, Array.from({ length: 70 }, (_, i) => ({ ...hist[0], id: `h${i}` }))).history.length === 50);
+  check('非数据文件 / 坏 JSON 不会被误导入', parseDataPayload('not json') === null && parseDataPayload('[]') === null && parseDataPayload('{"foo":1}') === null && parseDataPayload('{"cfg":{}}') !== null);
+  check('兼容没有 app 标记的宽松备份（只有 cfg / history）', !!parseDataPayload(JSON.stringify({ cfg: { apiKey: 'sk-x' }, history: [] })));
+  check('Node 环境没有 File System Access API：自动退回本地存档 + 导出/导入备份', supportsFileSystemAccess() === false);
 }
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
