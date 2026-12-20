@@ -8,6 +8,7 @@ import { KB } from '../data/kb';
 import { parseScript } from '../script/md';
 import { verifyScript, type VerifyResult } from '../script/verify';
 import { sceneIdsFor } from '../render/scene';
+import { figureLayoutNotes, relayoutFigureSpec } from '../render/layout';
 
 export interface ProviderRuntime {
   provider: ProviderDef;
@@ -208,7 +209,8 @@ export function buildProblem(ocr: OCRResult): Problem {
   if (!conditions.some(c => c.kind === 'ask') && ocr.subQuestions?.length) {
     ocr.subQuestions.forEach((q, i) => conditions.push({ id: `C${conditions.length + 1}`, text: q.text, quote: q.quote, kind: 'ask', source: 'text' }));
   }
-  const figureSpec = ocr.figureSpec ?? null;
+  // 图例重绘：不直接沿用识图模型从照片估读的坐标；按图例构型（layout）与已知条件，用本地几何约束重新算准坐标
+  const figureSpec = relayoutFigureSpec(ocr.figureSpec ?? null);
   const hasFigure = !!figureSpec && (!!figureSpec.points?.length);
   const subQuestions = (ocr.subQuestions?.length ? ocr.subQuestions : [{ id: 'Q1', label: '', text: ocr.stem, quote: ocr.stem }]).map(q => ({
     ...q, figureMode: (hasFigure ? 'fromProblem' : 'deriveOwn') as 'fromProblem' | 'deriveOwn', usesGivenFigure: hasFigure,
@@ -239,7 +241,8 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
   const solveMaxTokens = rt.provider.solveMaxTokens ?? 8192;
   // 本机 Ollama：调用前先把模型预载进 GPU/显存（已驻留时立即返回）
   if (rt.provider.autoPreload) await preloadModel({ provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model, signal });
-  const userContent = `【题目】\n${problem.stem}\n\n【条件列表】\n${problem.conditions.map(c => `${c.id}（${c.kind}）：${c.text}`).join('\n')}\n\n【子问题】\n${problem.subQuestions.map(q => `${q.label} ${q.text}`).join('\n')}\n\n【图形】${problem.hasFigure ? `\n有原图（figureMode=fromProblem）。可用元素 id：${[...sceneIds].join(', ')}\nfigureSpec: ${JSON.stringify(problem.figureSpec)}` : '无原图（figureMode=deriveOwn）。可用元素 id 由你按约定命名：点 pt_A…、线段 seg_AB、射线 ray_OA、角弧 arc_AOB、标签 label_…（数理系统不需要）'}`;
+  const layoutNotes = figureLayoutNotes(problem.figureSpec);
+  const userContent = `【题目】\n${problem.stem}\n\n【条件列表】\n${problem.conditions.map(c => `${c.id}（${c.kind}）：${c.text}`).join('\n')}\n\n【子问题】\n${problem.subQuestions.map(q => `${q.label} ${q.text}`).join('\n')}\n\n【图形】${problem.hasFigure ? `\n有原图（figureMode=fromProblem）。可用元素 id：${[...sceneIds].join(', ')}\n${layoutNotes.length ? `【图例构型（由图例判定；坐标已按此构型由本地程序重新算准，不要按照片估读误差另选构型；需要分类讨论时以图例构型为准）】\n${layoutNotes.map(s => `- ${s}`).join('\n')}\n` : ''}figureSpec: ${JSON.stringify(problem.figureSpec)}` : '无原图（figureMode=deriveOwn）。可用元素 id 由你按约定命名：点 pt_A…、线段 seg_AB、射线 ray_OA、角弧 arc_AOB、标签 label_…（数理系统不需要）'}`;
 
   const r = await chat({
     provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model,

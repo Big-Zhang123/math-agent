@@ -1,7 +1,7 @@
 ﻿# 数学解题 Agent · 交接文档（HANDOVER）
 
 > 交接日期：2026-12-20 ｜ 最初方案：`01-开发方案与可行性评估.md`（v2.3，仅本地保留、不入库）
-> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 141/141、真实 Edge `file://` E2E 71/71）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
+> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 153/153、真实 Edge `file://` E2E 71/71）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
 
 ---
 
@@ -11,15 +11,15 @@
 |---|---|
 | 直接体验成品 | 双击 `math-agent.html`（用 Edge / Chrome）→ 首次向导点「免费额度厂商」零填写进首页 → 点「看示例题」（静态题）或「看动态演示」（动角题，可拖 t / 播放动画），都不耗任何 AI 额度 |
 | 改代码后重新出包 | `npm install` → `npm run typecheck` → `npm test` → `npm run build` → `npm run pack` → `npm run e2e` |
-| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 251 kB，单文件、无 Key、无运行时 CDN） |
+| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 262 kB，单文件、无 Key、无运行时 CDN） |
 | 接真实模型 | 打开 `math-agent.html` → 设置（或首次向导）→ 选厂商 → 粘贴**你自己的** Key → 点「拉取模型列表」看三组模型分类并自动预选 → 「测试连接」→ 开始用 |
 | 看工程细节 | 设置 → 「工程数据（默认隐藏）」打开，解题页才显示每步 Markdown 原文、`@check` 结果、知识点与日期；默认界面完全干净 |
 
 **关键数字（2026-12-20 最后一次构建）**
 
-- `math-agent.html`：257,397 字节；`dist/index.html`：250.79 kB（gzip 84.37 kB），两者哈希一致。
+- `math-agent.html`：267,935 字节；`dist/index.html`：250.79 kB（gzip 84.37 kB），两者哈希一致。
 - `npm run typecheck`：通过。
-- `npm test`：**141 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
+- `npm test`：**153 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
 - `npm run e2e`（真实 Edge headless + CDP，`file://`）：**71 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
 - 产物正则扫描 `sk-…` / `AIza…`：0 命中；仓库与 HTML 中没有任何 API Key。
 
@@ -286,6 +286,7 @@
 17. **多图（图1 / 图2）渲染区分**：按连通块把射线/直线裁剪到各自图块（+96 外扩），图1的射线不会横穿到图2；`schema.panels` + `.fig-panel-caption` 将「图1/图2」统一画在各自图形下方并移除重复旧图名文本；`clipRayToRect/clipLineToRect` 新增；P1 提示词新增多图规则；自测 `[8]` 新增 4 项（总 125），E2E 71。
 18. **“讲解失败：不是合法 JSON”误报修复**：`chat()` 读取响应体失败（超时/取消/断网）不再被吞掉后误报成“不是合法 JSON”，改为按 TIMEOUT/ABORT/网络中断分别报错；HTTP 200 但响应体非 JSON 时，错误提示与控制台日志带 HTTP 状态、Content-Type、字节数与返回开头 160 字片段；兼容无视 `stream:false` 仍返回 SSE（`data: {...}`）的网关，自动拼装 `delta.content`；讲解/修复调用超时 180s→300s；讲解返回非约定 JSON 时提示带字数与开头片段；自测 `[9]` 新增 5 项（总 126）。
 19. **思考模型讲解输出额度调大（MiMo 只返回思考、无最终回答）**：MiMo 的 `max_completion_tokens` 同时限制思考+回答，讲解 `low` 档 8192 被思考耗光（`finish_reason=length`、`content` 为空）；`ProviderDef.solveMaxTokens` 新增，MiMo=32768、OpenAI=16384，其他默认 8192（**同日补充：用户实际用的是 DeepSeek**，其 `max_tokens` 同样包含思维链，思考默认 64K，设为 **DeepSeek=65536**；答案“只返回思考过程”提示同步改写）；`solveProblem` 首轮与修复回灌均按 `solveMaxTokens` 发送；自测 `[10]` 新增 1 项，E2E 71。
-20. **本机 Ollama 选项（仅桌面系统）**：`src/platform.ts` 的 `isDesktopOS()` 识别 Windows / Linux / macOS（排除 Android、iOS/iPadOS、鸿蒙、ChromeOS）；`providers.json` 新增 `ollama` 预设（`baseUrl=http://127.0.0.1:11434/v1`、`desktopOnly/noKey/autoPreload/keepAlive="10m"`、`solveMaxTokens=16384`，不在随缘池）；首次向导与设置里选中 Ollama 后自动填占位 Key `ollama`（只读）与 Base URL 并自动 `GET /v1/models` 拉取模型、自动分类预选；`client.ts` 新增 `preloadModel()`（`POST {root}/api/generate {model, keep_alive}`，不带 prompt，把模型预载进 GPU/显存），`recognize` / `solveProblem` / `probeText` 调用前自动预载；Ollama 请求不带 Authorization 时省略该头、保留 temperature；连不上本机时给专用提示（启动 Ollama、`ollama pull`、`OLLAMA_ORIGINS=*`）；`modelFit.ts` 识别 gemma3/4、llama4、llama3.2-vision、llava、minicpm-v、moondream、smolvlm 等本地视觉模型，向量模型仍不支持；自测新增 `[11]` 15 项（总 141），E2E 新增 2 项（总 71）。
+20. **本机 Ollama 选项（仅桌面系统）**：`src/platform.ts` 的 `isDesktopOS()` 识别 Windows / Linux / macOS（排除 Android、iOS/iPadOS、鸿蒙、ChromeOS）；`providers.json` 新增 `ollama` 预设（`baseUrl=http://127.0.0.1:11434/v1`、`desktopOnly/noKey/autoPreload/keepAlive="10m"`、`solveMaxTokens=16384`，不在随缘池）；首次向导与设置里选中 Ollama 后自动填占位 Key `ollama`（只读）与 Base URL 并自动 `GET /v1/models` 拉取模型、自动分类预选；`client.ts` 新增 `preloadModel()`（`POST {root}/api/generate {model, keep_alive}`，不带 prompt，把模型预载进 GPU/显存），`recognize` / `solveProblem` / `probeText` 调用前自动预载；Ollama 请求不带 Authorization 时省略该头、保留 temperature；连不上本机时给专用提示（启动 Ollama、`ollama pull`、`OLLAMA_ORIGINS=*`）；`modelFit.ts` 识别 gemma3/4、llama4、llama3.2-vision、llava、minicpm-v、moondream、smolvlm 等本地视觉模型，向量模型仍不支持；自测新增 `[11]` 15 项，E2E 新增 2 项（总 71）。
+21. **图例重绘（按图例构型重新画图 + 判定分类讨论情况）**：`FigureSpec.layout`（`FigureLayout`：notes/rayOrders/angles/rightAngles/bisectors/angleRatios/pointOrders/midpoints/lengths/lengthRatios）由 P1 识图提示词从图例读出；`src/render/layout.ts` 的 `relayoutFigureSpec()` 在 `buildProblem()` 里按构型用 Kaczmarz 线性约束求解重算点的精确坐标（角度间隙/线段间隙，直角、角平分线、角度比例、中点、长度比例都是硬约束；射线顺序以图例逆时针顺序为准，OC 在内 → `A→C→B`，OC 在外 → `A→B→C`），没有任何 layout 时坐标不变、仅从射线元素推断顺序兜底；`figureLayoutNotes()` 生成【图例构型】文字，`solveProblem` 把它与重绘后的 figureSpec 一起发给讲解模型，`solvePrompt` 新增要求：分类讨论以图例构型为准并写明依据；新增 `docs/figure-layout.md`；自测新增 `[12]` 12 项（总 153），E2E 71。
 
 — 完 —

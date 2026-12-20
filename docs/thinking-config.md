@@ -1,4 +1,4 @@
-# 思考档位（Thinking）配置说明
+﻿# 思考档位（Thinking）配置说明
 
 > 查阅日期：2026-12-20（以各厂商当日文档为准；模型/接口更新时请修改 `src/data/providers.json` 的 `thinking`）
 > 配置文件：`src/data/providers.json` 每个厂商的 `thinking`；请求合并：`src/ai/client.ts` 的 `thinkingFields()`；调用点：`src/ai/pipeline.ts`。

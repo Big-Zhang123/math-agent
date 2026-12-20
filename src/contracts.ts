@@ -21,6 +21,31 @@ export interface IgnoredInk {
   id?: string; kind?: string; bbox?: [number, number, number, number];
   description: string; possiblyCondition?: boolean;
 }
+/** 图例构型：从题目图例里读出的「位置关系/构型」（不含坐标精度），用于本地重新绘制精确图形与判定分类讨论 */
+export interface FigureAngleRatio { parts: Array<[string, string, string]>; ratio: [number, number]; }
+export interface FigureLayout {
+  /** 给讲解模型看的位置关系说明，如「OC 在 ∠AOB 内部」 */
+  notes?: string[];
+  /** 顶点处射线逆时针顺序（决定在内部/外部）：at=顶点，rays=射线经过的点名（不含顶点） */
+  rayOrders?: Array<{ at: string; rays: string[] }>;
+  /** 已知精确角度：at=[A,O,B]，deg=度数（图例上标了度数或题干直接给出时填写） */
+  angles?: Array<{ at: [string, string, string]; deg?: number }>;
+  /** 角度比例（如 ∠AOC = 2∠BOC → parts=[[A,O,C],[C,O,B]], ratio=[2,1]；相等则 [1,1]） */
+  angleRatios?: FigureAngleRatio[];
+  /** 角平分线：at=顶点，ray 平分 ∠(from)(at)(to) */
+  bisectors?: Array<{ at: string; ray: string; from: string; to: string }>;
+  /** 直角记号：at=[A,O,B]（可省略，relayout 会同时按直角处理） */
+  rightAngles?: Array<[string, string, string]>;
+  /** 共线点的顺序（如 ["A","M","B"] 表示 A、M、B 依次在一条直线上） */
+  pointOrders?: string[][];
+  /** 线段中点：point 是 of=[A,B] 的中点 */
+  midpoints?: Array<{ point: string; of: [string, string] }>;
+  /** 已知线段长度（单位与题干一致，只用于确定比例）：a、b 为端点，len 为长度；ratio 可与另一条线段成比例 */
+  lengths?: Array<{ a: string; b: string; len?: number; ratio?: number }>;
+  /** 线段长度比例（如 AB:BC = 2:1 → parts=[["A","B"],["B","C"]], ratio=[2,1]） */
+  lengthRatios?: Array<{ parts: Array<[string, string]>; ratio: [number, number] }>;
+}
+
 export interface FigureSpec {
   canvas?: { width: number; height: number };
   points: FigurePoint[];
@@ -29,6 +54,8 @@ export interface FigureSpec {
   texts?: Array<string | FigureText>;
   ignoredInk?: IgnoredInk[];
   figureLegibility?: 'readable' | 'partial' | 'unreadable';
+  /** 图例构型（由识图模型从图例读出）；有它时 buildProblem 会按构型 + 已知条件重新计算坐标（不直接沿用照片估读的坐标） */
+  layout?: FigureLayout;
   template?: { id: string; params: Record<string, unknown> };
 }
 

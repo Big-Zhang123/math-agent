@@ -34,7 +34,19 @@ export const P1_OCR_PROMPT = `你现在只做「抄录 + 清晰度评估 + 学�
     "marks": [{ "kind": "rightAngle|equalArc|equalTick|midpoint|trisect|parallelArrow", "refs": ["AOB"], "source": "printed", "confidence": 0.9 }],
     "texts": [{ "text": "A", "x": 0.8, "y": 0.7, "kind": "name", "source": "printed", "confidence": 0.9 }],
     "ignoredInk": [{ "kind": "scratchLine|circle|underline|cross|check|arrow|handwrittenText|scribble|other", "bbox": [0.1,0.2,0.3,0.1], "description": "红笔圈出的角弧", "possiblyCondition": false }],
-    "figureLegibility": "readable|partial|unreadable"
+    "figureLegibility": "readable|partial|unreadable",
+    "layout": {
+      "notes": ["OC 在 ∠AOB 内部"],
+      "rayOrders": [{ "at": "O", "rays": ["A", "C", "B"] }],
+      "angles": [{ "at": ["A", "O", "B"], "deg": 90 }],
+      "angleRatios": [{ "parts": [["A", "O", "C"], ["C", "O", "B"]], "ratio": [1, 2] }],
+      "bisectors": [{ "at": "O", "ray": "M", "from": "A", "to": "C" }],
+      "rightAngles": [["A", "O", "B"]],
+      "pointOrders": [["A", "M", "B"]],
+      "midpoints": [{ "point": "M", "of": ["A", "B"] }],
+      "lengths": [{ "a": "A", "b": "M", "len": 3 }],
+      "lengthRatios": [{ "parts": [["A", "M"], ["M", "B"]], "ratio": [1, 1] }]
+    }
   },
   "ignoredInk": [],
   "figureTexts": ["图上所有印刷文字/字母"],
@@ -50,7 +62,7 @@ export const P1_OCR_PROMPT = `你现在只做「抄录 + 清晰度评估 + 学�
 }
 
 规则：
-1. 坐标 x,y 用 0..1 归一化（相对图片中图形区域），以图的实际朝向为准；把点、线段、射线、角弧、直角/等长/相等记号、字母标签都抄下来。没有图时 figureSpec 填 null 且 figureLegibility 填 "readable"。
+1. 坐标 x,y 用 0..1 归一化（相对图片中图形区域），以图的实际朝向为准；把点、线段、射线、角弧、直角/等长/相等记号、字母标签都抄下来。坐标只求大致朝向和相对位置，不要求很精确（程序会按 layout 构型重新算准坐标重画）。没有图时 figureSpec 填 null 且 figureLegibility 填 "readable"。
 2. 每个图元必须标 source: "printed"（题目原本印刷）或 "handwritten"（同学手写/涂画）或 "uncertain"（拿不准）。只有 printed 放进 points/elements/marks/texts；handwritten 与 uncertain 放进 ignoredInk（含位置与一句话描述）。
    判别线索：印刷线条笔宽一致、笔直/弧规整、颜色均一、与印刷文字同版式；手写线条抖动、粗细不匀、铅笔灰淡或彩色、有顿笔/涂改、歪斜、下有划线/圈画/✓✗、随手连的辅助线、随手写的数字字母、草稿与"解：""答："等。
    严禁把同学随手画的辅助线、延长线、字母或数字当成原图已有图元或已知条件。若无手写涂画，ignoredInk 为 []。
@@ -59,7 +71,14 @@ export const P1_OCR_PROMPT = `你现在只做「抄录 + 清晰度评估 + 学�
 5. 学科判定看"这道题要求用什么知识解决"，不是看语言：有大段中文背景但需要数量关系求解的仍是 math；考语文/英语/物理等知识的按真实学科归类；一页里既有数学又有其他学科 → mixed；人像/风景/表情包/空白页/截图/二维码/纯涂鸦 → not_a_question。若能看出是数学题但照片看不清：isMathProblem 仍为 true、subject 为 "math"，靠 imageQuality 触发重拍。
 6. 选择题/填空题若要求"解方程、求值、化简、计算"→ math。
 7. 一页里有多张图（如「图1」「图2」）时：它们是彼此独立的图，**不要把图1的点连到图2，也不要把图1的射线/直线画进图2区域**；图名（「图1」「图2」）用 texts 标出并放在各自图形下方；两图点名重复时用不同字母（如左图 O/A/B/C、右图 P/M/N/Q/F）。
-8. 只输出 JSON。`;
+8. figureSpec.layout 是「图例构型」——只抄图例里直接能看出的位置关系与图上/题干标注（不要解题、不要编造数值）：
+   - rayOrders：同一顶点处所有射线按**逆时针**顺序列出（每条射线写经过的另一个点，不写顶点字母），用来判定「在内部/外部」。例如图例中 OC 在 ∠AOB 内部 → {"at":"O","rays":["A","C","B"]}；若 OC 在 ∠AOB 外部（在 OB 的另一侧）→ {"at":"O","rays":["A","B","C"]}。需要分类讨论的地方（射线/点在内部还是外部、在线段上还是延长线上）**必须按图例画出的构型填写**。
+   - angles / rightAngles：图例上标了度数、有直角记号，或题干直接给出的已知角（如 ∠AOB=90°）。
+   - bisectors：图例或题干里的角平分线（如 OM 平分 ∠AOC）；angleRatios：相等/倍数关系（如 ∠AOC=2∠BOC → parts=[[A,O,C],[C,O,B]], ratio=[2,1]；相等用 [1,1]）。
+   - pointOrders：共线点按图例从一端到另一端的顺序（如 ["A","M","B"] 表示 M 在 A、B 之间）；midpoints / lengths / lengthRatios：图例或题干给出的中点、长度、比例。
+   - notes：用一句初中生能懂的话写关键位置关系（如「OC 在 ∠AOB 内部」「N 在 AB 的延长线上」）。
+   - 只写图例/题干确实给出的信息；没有的字段省略或写 []；图例上有几条射线、几个共线点就列全，不要漏。layout 的字母必须与 points 里的点名一致。
+9. 只输出 JSON。`;
 
 export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: boolean, seedHint?: string): string {
   const sysRules: Record<SystemKind, string> = {
@@ -70,7 +89,7 @@ export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: b
   return `请解这道数学题并输出 JSON（不要代码围栏）。系统：${system}。
 ${sysRules[system]}
 ${knowledgeBlock(allowed)}
-${hasFigure ? '本题有原图：只能按原图构型，不得另画其他位置的图。' : '本题无原图：若存在不同构型/分类讨论，请在适用解法中分情况处理。'}
+${hasFigure ? '本题有原图（图例）：只能按图例构型，不得另画其他位置的图；图中坐标已按图例构型由程序重新算准。' : '本题无原图：若存在不同构型/分类讨论，请在适用解法中分情况处理。'}
 
 【MathScript-MD 语法（每个解法一份完整脚本）】
 # 解法一 · 方法名
@@ -103,6 +122,7 @@ ${hasFigure ? '本题有原图：只能按原图构型，不得另画其他位�
   @move segment OC from="O" to="C"
   @move angle AOC at="O" from="A" to="C"
   说明：坐标与画布一致，x∈[0,1000] 向右、y∈[0,760] 向下（画布 1000×760）；@move point 的 x/y 是关于 t 和 @param 的公式（支持 + - * / ^ ( ) sin/cos/tan（角度制）、sqrt/abs/min/max/floor/ceil/round/log/exp 以及 pi）；@move segment 写 from="起点" to="终点"、@move angle 写 at="顶点" from="一边" to="另一边"，点可以是动点或原图静态点，角的度数会按该时刻坐标自动算出并显示；数理系统禁止写「## 运动」。动态题必须在步骤里写出这个公式，并代入题目给的 t 求值；不要只凭目测画运动后的位置。
+- 有原图（图例）时：用户消息里的【图例构型】是从图例读出的位置关系，坐标已由本地程序按构型重新算准。需要分类讨论（点在内部/外部、在线段上/延长线上、一条射线在角的内部/外部等）时，**以图例构型为准**选择图中画出的那种情况，并在步骤里写明依据（如「由图例，OC 在 ∠AOB 内部」）；不要按照片估读误差或自己假设另选构型。若题干明确要求对多种情况分类讨论而图例只画了一种：先解图例这一种，再补充其他情况（用 case= 标明）。
 - 几何比例：坐标要按真实几何关系（垂直、角平分线、中点等）算准，比例要正确；角平分线方向是两边单位方向之和，中点取两端点平均。
 - answer 填本解法最终答案（简短）。
 - ${seedHint ?? ''}

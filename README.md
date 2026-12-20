@@ -2,7 +2,7 @@
 
 拍一张数学题（或选图 / 选文件夹 / 手动输入）→ 先判断**是不是数学题**（不是就拦下）→ 自动进「角度系统 / 线段系统 / 数理系统」→ 按**当前日期已学过的知识**分步讲解；几何题在画板上同步高亮条件，并在每一步动画标出推导出来的新结论。
 
-- 交付物：**`math-agent.html`**（项目根目录，约 251 kB，单个文件）。同学之间互传这个文件，双击用浏览器打开即可（`file://`），不需要安装、不需要服务器、不需要账号。
+- 交付物：**`math-agent.html`**（项目根目录，约 262 kB，单个文件）。同学之间互传这个文件，双击用浏览器打开即可（`file://`），不需要安装、不需要服务器、不需要账号。
 - 源码构建产物：`dist/index.html`（同一份内容）。重新生成：`npm run build && npm run pack`。
 - 这个仓库里**没有任何 API Key**，也不会把你的照片、Key 发给任何“站长服务器”——因为没有服务器。
 
@@ -67,6 +67,7 @@
   - 分类依据是模型名称的启发式规则（`src/ai/modelFit.ts`），最终以厂商文档和「测试连接」为准。
 - **思考档位（`providers.json` 的 `thinking`）**：讲解/修复请求（`solveProblem`、修复回灌）默认 `thinking: 'low'` → 按厂商文档显式开启最低档思考（如 `thinking:{type:"enabled"}+reasoning_effort:"low"`、千问 `enable_thinking+thinking_budget:1024`、Anthropic adaptive + `output_config.effort:"low"` 等）；识图 `recognize` 与探测 `probeText` 默认 `thinking: 'default'` → 不传任何思考字段，沿用模型默认。预设厂商配置了 `thinking` 时不再发送 `temperature`（思考模型常固定/不支持）。模型特例写在 `thinking.rules`（Kimi K2.6/K2.7/K3、GPT-4o/4.1、Grok-3、Claude 4.5 及更早）。完整表与文档来源见 `docs/thinking-config.md`。MiMo V2.6、Kimi K3、Qwen3.5+/Qwen4、Seed 2.x、MiniMax M4、DeepSeek V4 等全模态思考模型在模型分类里归为「识图 + 推理」；MiMo / MiniMax / OpenAI 请求使用 `max_completion_tokens`（MiMo 若识图仍开着思考会把输出额度耗在思考上，所以识图默认 `thinking:{type:"disabled"}`）。
 - **识别模型与推理模型分开配置**：这个 Agent 先要识图模型「看图」把题目和图形读出来，再用推理模型做文字分步推导；两者可以是同一个支持识图的模型。`/models` 拉取失败或厂商不提供时可直接手填模型名（火山方舟常为接入点 ID `ep-…`）。
+- **图例重绘（参考图例判定构型，再按条件重新画图）**：题目给了图例时，识图模型除了估读坐标，还会读出 `figureSpec.layout`（图例构型：顶点处射线的逆时针顺序、已知角度/直角/角平分线/角度比例、共线点顺序、中点、长度与比例）。`buildProblem` 调用本地 `relayoutFigureSpec` 用几何约束重新计算坐标（不再直接沿用照片里估读的歪斜坐标）：例如图例里 OC 在 ∠AOB 内部时按射线顺序 `OA → OC → OB` 重绘，∠AOB=90°、∠AOC=30° 会精确画成 90°/30°/60°；若 OC 在外部则按 `OA → OB → OC` 重绘成 120°。讲解阶段也会把【图例构型】文字发给模型，要求分类讨论以图例构型为准并在步骤里写明依据。字段与算法见 `docs/figure-layout.md`。
 - `docs/providers-matrix.md` 只是 2026-12-20 在开发机上用无效 Key 做的**历史探测记录**，不在界面显示，也不用于限制随缘池或默认厂商。
 - `file://` 的边界：本工具**不依赖任何运行时 CDN**，断网也能打开界面和看示例；真正解题需要能访问所选厂商。部分厂商不允许网页跨域（CORS）或对 `file://` 有限制，界面上的「测试连接」会当场验证；连不上就换一家或改 Base URL（比如自建/反代端点，但本项目不提供也不托管任何中继）。
 - 相机与文件夹：Chromium 把 `file://` 视为安全上下文时 `getUserMedia` / `showDirectoryPicker` 可能可用；不可用或打开失败时会自动回退到 `<input type="file" accept="image/*" capture="environment">`、普通文件选择、`<input webkitdirectory>` 列表弹层。任何情况下都有「文件选择」和「手动输入」兜底。

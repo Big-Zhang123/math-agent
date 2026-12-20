@@ -11,6 +11,7 @@ import { gate, analyzeText, buildProblem } from '../src/ai/pipeline';
 import { classifyModel, buildModelReport, recommendModels } from '../src/ai/modelFit';
 import { chat, preloadModel, ollamaRoot, listModels } from '../src/ai/client';
 import { isDesktopOS } from '../src/platform';
+import { relayoutFigureSpec, figureLayoutNotes } from '../src/render/layout';
 import type { ProviderDef } from '../src/contracts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -438,6 +439,73 @@ console.log('\n[11] 本机 Ollama（桌面系统显示 / 自动连接 / 预载 G
   } finally {
     globalThis.fetch = origFetch; console.warn = origWarn; console.info = origInfo;
   }
+}
+
+console.log('\n[12] 图例构型重绘（不直接粘贴照片估读坐标；按图例判定内部/外部并重新算准坐标）');
+{
+  const P = (id: string, x: number, y: number) => ({ id, x, y, label: id, source: 'printed' as const });
+  const R = (from: string, through: string) => ({ type: 'ray' as const, from, through, source: 'printed' as const });
+  // 12.1 OC 在 ∠AOB 内部：故意给粗糙/偏斜的坐标，仍按构型重绘成精确 90° 与 30°
+  const roughIn = {
+    points: [P('O', 0.3, 0.7), P('A', 0.82, 0.76), P('B', 0.34, 0.18), P('C', 0.58, 0.52)],
+    elements: [R('O', 'A'), R('O', 'C'), R('O', 'B')],
+    layout: { rayOrders: [{ at: 'O', rays: ['A', 'C', 'B'] }], angles: [{ at: ['A', 'O', 'B'] as [string, string, string], deg: 90 }, { at: ['A', 'O', 'C'] as [string, string, string], deg: 30 }] },
+  };
+  const reIn = relayoutFigureSpec(roughIn)!;
+  const posIn: Record<string, { x: number; y: number }> = {};
+  for (const p of reIn.points) posIn[p.id] = { x: p.x * 1000, y: p.y * 760 };
+  const aAOB = angleDeg(posIn.A, posIn.O, posIn.B), aAOC = angleDeg(posIn.A, posIn.O, posIn.C), aCOB = angleDeg(posIn.C, posIn.O, posIn.B);
+  check('OC 在 ∠AOB 内部：重绘后 ∠AOB=90°、∠AOC=30°、∠COB=60°（三者和一致）', Math.abs(aAOB - 90) < 0.5 && Math.abs(aAOC - 30) < 0.5 && Math.abs(aCOB - 60) < 0.5, JSON.stringify({ aAOB, aAOC, aCOB }));
+  // C 在 ∠AOB 内部：C 的方向位于 A、B 之间（叉积同号）
+  const cross = (p: { x: number; y: number }, q: { x: number; y: number }) => (p.x - posIn.O.x) * (q.y - posIn.O.y) - (p.y - posIn.O.y) * (q.x - posIn.O.x);
+  const vA = { x: posIn.A.x - posIn.O.x, y: posIn.A.y - posIn.O.y }, vB = { x: posIn.B.x - posIn.O.x, y: posIn.B.y - posIn.O.y }, vC = { x: posIn.C.x - posIn.O.x, y: posIn.C.y - posIn.O.y };
+  check('OC 在 ∠AOB 内部：C 的射线方向夹在 OA 与 OB 之间', Math.sign(cross(vA, vC)) === Math.sign(cross(vC, vB)) && Math.sign(cross(vA, vC)) === Math.sign(cross(vA, vB)), JSON.stringify({ c1: cross(vA, vC), c2: cross(vC, vB), c3: cross(vA, vB) }));
+  // 12.2 角平分线：OM 平分 ∠AOC（M 未写进 rayOrders 也会自动插入到 A、C 之间）
+  const withBis = { ...roughIn, points: [...roughIn.points, P('M', 0.5, 0.62)], elements: [...roughIn.elements, R('O', 'M')], layout: { rayOrders: [{ at: 'O', rays: ['A', 'C', 'B'] }], angles: [{ at: ['A', 'O', 'B'] as [string, string, string], deg: 90 }], bisectors: [{ at: 'O', ray: 'M', from: 'A', to: 'C' }] } };
+  const reBis = relayoutFigureSpec(withBis)!;
+  const posBis: Record<string, { x: number; y: number }> = {};
+  for (const p of reBis.points) posBis[p.id] = { x: p.x * 1000, y: p.y * 760 };
+  const aAOM = angleDeg(posBis.A, posBis.O, posBis.M), aMOC = angleDeg(posBis.M, posBis.O, posBis.C);
+  check('角平分线：OM 平分 ∠AOC（∠AOM=∠MOC），且 M 在 A、C 之间', Math.abs(aAOM - aMOC) < 0.5 && aAOM > 1 && Math.abs(aAOM + aMOC - angleDeg(posBis.A, posBis.O, posBis.C)) < 0.5, JSON.stringify({ aAOM, aMOC }));
+  // 12.3 OC 在 ∠AOB 外部：按图例顺序 ["A","B","C"] 重绘，∠AOB=90°、∠BOC=30° → ∠AOC=120°
+  const roughOut = { points: [P('O', 0.3, 0.7), P('A', 0.82, 0.76), P('B', 0.34, 0.18), P('C', 0.2, 0.4)], elements: [R('O', 'A'), R('O', 'B'), R('O', 'C')], layout: { rayOrders: [{ at: 'O', rays: ['A', 'B', 'C'] }], angles: [{ at: ['A', 'O', 'B'] as [string, string, string], deg: 90 }, { at: ['B', 'O', 'C'] as [string, string, string], deg: 30 }] } };
+  const reOut = relayoutFigureSpec(roughOut)!;
+  const posOut: Record<string, { x: number; y: number }> = {};
+  for (const p of reOut.points) posOut[p.id] = { x: p.x * 1000, y: p.y * 760 };
+  const oAOB = angleDeg(posOut.A, posOut.O, posOut.B), oBOC = angleDeg(posOut.B, posOut.O, posOut.C), oAOC = angleDeg(posOut.A, posOut.O, posOut.C);
+  check('OC 在 ∠AOB 外部（图例顺序 A→B→C）：重绘后 ∠AOB=90°、∠BOC=30°、∠AOC=120°', Math.abs(oAOB - 90) < 0.5 && Math.abs(oBOC - 30) < 0.5 && Math.abs(oAOC - 120) < 0.5, JSON.stringify({ oAOB, oBOC, oAOC }));
+  check('同一组角度约束下，OC 在内部 vs 外部得到不同构型（∠AOC 30° vs 120°）', Math.abs(aAOC - 30) < 0.5 && Math.abs(oAOC - 120) < 0.5);
+  // 12.4 角度比例：∠AOC : ∠COB = 1 : 2，∠AOB=90° → 30° / 60°
+  const roughRatio = { points: [P('O', 0.3, 0.7), P('A', 0.82, 0.76), P('B', 0.34, 0.18), P('C', 0.58, 0.52)], elements: [R('O', 'A'), R('O', 'C'), R('O', 'B')], layout: { rayOrders: [{ at: 'O', rays: ['A', 'C', 'B'] }], angles: [{ at: ['A', 'O', 'B'] as [string, string, string], deg: 90 }], angleRatios: [{ parts: [['A', 'O', 'C'], ['C', 'O', 'B']] as Array<[string, string, string]>, ratio: [1, 2] as [number, number] }] } };
+  const reRatio = relayoutFigureSpec(roughRatio)!;
+  const posRatio: Record<string, { x: number; y: number }> = {};
+  for (const p of reRatio.points) posRatio[p.id] = { x: p.x * 1000, y: p.y * 760 };
+  check('角度比例 ∠AOC:∠COB=1:2 且 ∠AOB=90°：重绘后 30° 与 60°', Math.abs(angleDeg(posRatio.A, posRatio.O, posRatio.C) - 30) < 0.5 && Math.abs(angleDeg(posRatio.C, posRatio.O, posRatio.B) - 60) < 0.5, JSON.stringify({ AOC: angleDeg(posRatio.A, posRatio.O, posRatio.C), COB: angleDeg(posRatio.C, posRatio.O, posRatio.B) }));
+  // 12.5 线段：A、M、B 共线且 M 是 AB 中点（粗糙坐标先修成共线等距）
+  const segSpec = { points: [P('A', 0.2, 0.5), P('B', 0.8, 0.52), P('M', 0.62, 0.56)], elements: [{ type: 'segment' as const, from: 'A', to: 'B', source: 'printed' as const }, { type: 'segment' as const, from: 'A', to: 'M', source: 'printed' as const }], layout: { pointOrders: [['A', 'M', 'B']], midpoints: [{ point: 'M', of: ['A', 'B'] as [string, string] }], lengths: [{ a: 'A', b: 'M', len: 3 }, { a: 'M', b: 'B', len: 3 }] } };
+  const reSeg = relayoutFigureSpec(segSpec)!;
+  const ps: Record<string, { x: number; y: number }> = {};
+  for (const p of reSeg.points) ps[p.id] = { x: p.x * 1000, y: p.y * 760 };
+  const am = Math.hypot(ps.M.x - ps.A.x, ps.M.y - ps.A.y), mb = Math.hypot(ps.B.x - ps.M.x, ps.B.y - ps.M.y), ab = Math.hypot(ps.B.x - ps.A.x, ps.B.y - ps.A.y);
+  const collinear = Math.abs(angleDeg(ps.A, ps.M, ps.B) - 180) < 0.5;
+  check('线段构型：点按 A→M→B 共线，M 是 AB 中点（AM=MB=AB/2）', collinear && Math.abs(am - mb) < 0.5 && Math.abs(am + mb - ab) < 0.5 && ps.A.x < ps.M.x && ps.M.x < ps.B.x, JSON.stringify({ am, mb, ab, collinear }));
+  // 12.6 没有 layout 的图：不改变原有坐标（不破坏旧行为）
+  const plain = { points: [P('O', 0.3, 0.7), P('A', 0.8, 0.7)], elements: [R('O', 'A')] };
+  const rePlain = relayoutFigureSpec(plain)!;
+  check('没有 layout 的单射线图：坐标保持不变', Math.abs(rePlain.points[0].x - 0.3) < 1e-9 && Math.abs(rePlain.points[1].x - 0.8) < 1e-9);
+  // 12.7 构型说明（给讲解模型看）
+  const notesIn = figureLayoutNotes(reIn);
+  check('构型说明：写出「OC 在 ∠AOB 内部」与已知角度', notesIn.some(s => s.includes('OA → OC → OB') && s.includes('OC 在 ∠AOB 内部')) && notesIn.some(s => s.includes('∠AOB = 90°')) && notesIn.some(s => s.includes('∠AOC = 30°')), JSON.stringify(notesIn));
+  const notesOut = figureLayoutNotes(reOut);
+  check('构型说明：OC 在外部时写出「OA → OB → OC」与「OB 在 ∠AOC 内部」', notesOut.some(s => s.includes('OA → OB → OC') && s.includes('OB 在 ∠AOC 内部')), JSON.stringify(notesOut));
+  const notesSeg = figureLayoutNotes(reSeg);
+  check('构型说明：线段点顺序、中点、长度', notesSeg.some(s => s.includes('A、M、B 依次在同一条直线上')) && notesSeg.some(s => s.includes('M 是线段 AB 的中点')) && notesSeg.some(s => s.includes('AM = 3')), JSON.stringify(notesSeg));
+  // 12.8 buildProblem 时自动重绘图例（OCR 的粗糙 figureSpec 进 → 精确构型出）
+  const ocrLay = { stem: '如图，∠AOB=90°，OC 在 ∠AOB 内部，∠AOC=30°，求 ∠COB。', conditions: [{ id: 'C1', text: '∠AOB=90°', kind: 'given' as const }, { id: 'C2', text: 'OC 在 ∠AOB 内部', kind: 'given' as const }, { id: 'C3', text: '求∠COB', kind: 'ask' as const }], subject: 'math' as const, isMathProblem: true, figureSpec: roughIn };
+  const probLay = buildProblem(ocrLay);
+  const pp: Record<string, { x: number; y: number }> = {};
+  for (const p of probLay.figureSpec.points) pp[p.id] = { x: p.x * 1000, y: p.y * 760 };
+  check('buildProblem 自动按图例构型重绘：problem.figureSpec 的 ∠AOB=90°、∠AOC=30°', Math.abs(angleDeg(pp.A, pp.O, pp.B) - 90) < 0.5 && Math.abs(angleDeg(pp.A, pp.O, pp.C) - 30) < 0.5 && probLay.system === 'angle');
 }
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
