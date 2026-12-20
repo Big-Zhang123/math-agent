@@ -8,7 +8,7 @@ import { KB } from '../data/kb';
 import { parseScript } from '../script/md';
 import { verifyScript, type VerifyResult } from '../script/verify';
 import { sceneIdsFor } from '../render/scene';
-import { figureLayoutNotes, relayoutFigureSpec } from '../render/layout';
+import { enrichFigureLayout, figureLayoutNotes, relayoutFigureSpec } from '../render/layout';
 
 export interface ProviderRuntime {
   provider: ProviderDef;
@@ -209,8 +209,12 @@ export function buildProblem(ocr: OCRResult): Problem {
   if (!conditions.some(c => c.kind === 'ask') && ocr.subQuestions?.length) {
     ocr.subQuestions.forEach((q, i) => conditions.push({ id: `C${conditions.length + 1}`, text: q.text, quote: q.quote, kind: 'ask', source: 'text' }));
   }
-  // 图例重绘：不直接沿用识图模型从照片估读的坐标；按图例构型（layout）与已知条件，用本地几何约束重新算准坐标
-  const figureSpec = relayoutFigureSpec(ocr.figureSpec ?? null);
+  // 图例重绘：不直接沿用识图模型从照片估读的坐标。
+  // 先把题干/条件里明确写出的几何关系（∠AOB=90°、OC 在 ∠AOB 内部、OM 平分 ∠AOC、M 是 AB 中点、AB=6cm…）补进图例构型，
+  // 再与图例里读出的构型一起用本地几何约束重新算准坐标（等价于「把图列成公式再渲染」）。
+  const srcText = [ocr.stem ?? '', ...(ocr.conditions ?? []).map(c => c.text ?? '')].join('\n');
+  const enriched = enrichFigureLayout(ocr.figureSpec ?? null, srcText);
+  const figureSpec = relayoutFigureSpec(enriched);
   const hasFigure = !!figureSpec && (!!figureSpec.points?.length);
   const subQuestions = (ocr.subQuestions?.length ? ocr.subQuestions : [{ id: 'Q1', label: '', text: ocr.stem, quote: ocr.stem }]).map(q => ({
     ...q, figureMode: (hasFigure ? 'fromProblem' : 'deriveOwn') as 'fromProblem' | 'deriveOwn', usesGivenFigure: hasFigure,

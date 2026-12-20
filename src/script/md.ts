@@ -140,8 +140,17 @@ export function parseScript(md: string): ParsedScript {
 
     if ((m = RE_GHOST.exec(line))) {
       if (section !== 'idea') errors.push({ line: ln, msg: '@ghost 只能出现在「## 思路」下' });
-      const ops = m[3].split(';').map(s => s.trim()).filter(Boolean);
-      ghosts.push({ id: m[1], caption: m[2], ops, line: ln });
+      // @ghost G1 "旁白" fig=ray_OA,arc_AOC cond=C1,C2 arc OA>OC "∠AOC" ; split AOC:2
+      // fig= / cond=(或 refs=) 是证据关联字段，其余 token 仍是思路动画的绘图 op
+      const fig: string[] = [], conds: string[] = [];
+      let rest = m[3] ?? '';
+      rest = rest.replace(/(^|\s)(fig|cond|refs)=([^\s;]+)/g, (_all, _sp, k: string, v: string) => {
+        const arr = v.split(',').map(s => s.trim().replace(/^fig:/, '')).filter(Boolean);
+        if (k === 'fig') fig.push(...arr); else conds.push(...arr);
+        return ' ';
+      });
+      const ops = rest.split(';').map(s => s.trim()).filter(Boolean);
+      ghosts.push({ id: m[1], caption: m[2], ops, fig: [...new Set(fig)], conds: [...new Set(conds)], line: ln });
       continue;
     }
 

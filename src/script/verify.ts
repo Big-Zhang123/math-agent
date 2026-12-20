@@ -239,6 +239,26 @@ export function verifyScript(script: ParsedScript, problem: Problem, opts: Verif
     for (const o of g.ops) {
       if (!/^(arc|arrow|split|brace|move|tag|highlight|dim)\b/.test(o)) warn('E_GHOST_OP', `@ghost ${g.id} 未知操作：${o}`, g.line);
     }
+    // 思路卡证据关联：fig= 必须是图上存在的元素（动态题允许引用 ## 运动 里定义的点/线段/角派生的元素）；cond= 必须是题目条件 C#
+    const motionIds = new Set<string>();
+    if (script.motion) {
+      for (const p of script.motion.points) motionIds.add(p.id);
+      for (const s of script.motion.segments) motionIds.add(s.id);
+      for (const a of script.motion.angles) motionIds.add(a.id);
+    }
+    const hasFigOrMotion = (id: string): boolean => {
+      if (hasFig(id)) return true;
+      if (motionIds.has(id)) return true;
+      let m: RegExpExecArray | null;
+      if ((m = /^(?:ray|seg)_([A-Za-z])([A-Za-z])$/.exec(id))) return motionIds.has(m[1]) || motionIds.has(m[2]);
+      if ((m = /^arc_([A-Za-z])([A-Za-z])([A-Za-z])$/.exec(id))) return motionIds.has(m[1]) || motionIds.has(m[2]) || motionIds.has(m[3]);
+      if ((m = /^pt_([A-Za-z])$/.exec(id))) return motionIds.has(m[1]);
+      return false;
+    };
+    for (const f of g.fig ?? []) if (!hasFigOrMotion(f.replace(/^fig:/, ''))) err('E_GHOST_FIG', `@ghost ${g.id} 的 fig= 引用了图上不存在的元素 ${f}`, g.line);
+    for (const c of g.conds ?? []) {
+      if (/^C\d+$/.test(c)) { if (!condIds.has(c)) err('E_GHOST_COND', `@ghost ${g.id} 的 cond= 引用了不存在的条件 ${c}`, g.line); }
+    }
   }
 
   // ## 运动：公式必须可代入求值、点引用必须存在；数理系统禁止动态画板

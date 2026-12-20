@@ -267,17 +267,24 @@ textarea.input { resize: vertical; min-height: 76px; }
 .fig-label { font-family: var(--font); font-size: 34px; font-weight: 500; font-style: italic; paint-order: stroke; stroke: #fff; stroke-width: 7px; stroke-linejoin: round; }
 .fig-value { font-family: var(--font); font-size: 28px; font-weight: 500; paint-order: stroke; stroke: #fff; stroke-width: 7px; stroke-linejoin: round; }
 .fig-panel-caption { font-family: var(--font); font-size: 23px; font-weight: 500; fill: #6b6b70; }
-.fig-ray { transition: stroke-width .2s; }
-.fig-ray.is-active line:first-child { stroke: rgba(183, 121, 31, 0.14); }
+.fig-ray { transition: opacity .25s, stroke-width .2s; }
+.fig-ray.is-active line:first-child { stroke: rgba(37, 99, 235, 0.18); }
+.fig-ray.is-dim, .fig-arc-group.is-dim, .fig-point.is-dim, .fig-label.is-dim, .fig-mark.is-dim { transition: opacity .25s; }
+.fig-arc-group, .fig-point, .fig-label, .fig-mark { transition: opacity .25s; }
+.fig-arc-group.is-active .angle-value, .fig-value.is-active { font-weight: 600; }
+.eng-pre.figure-formula { margin-top: 6px; }
 
-/* 思路动画层：灰线、虚线、只表达方向，不含数字 */
+/* 思路动画层：蓝色虚线、只表达方向，不含数字；与图纸/题干证据联动高亮 */
 .ghost-layer { pointer-events: none; animation: fadeIn .45s ease both; }
 .ghost-el { animation: fadeIn .45s ease both; }
-.ghost-arc, .ghost-ray, .ghost-arrow { stroke: #8a8a8e; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-dasharray: 6 6; }
+.ghost-arc, .ghost-ray, .ghost-arrow { stroke: #2563eb; stroke-width: 2.2; fill: none; stroke-linecap: round; stroke-dasharray: 6 6; }
 .ghost-arc.thin { stroke-width: 1.6; stroke-dasharray: 3 6; opacity: 0.8; }
 .ghost-arrow.dashed { stroke-dasharray: 5 7; }
-.ghost-label { font-family: var(--font); font-size: 18px; font-weight: 500; fill: #6f6f74; paint-order: stroke; stroke: #fff; stroke-width: 6px; stroke-linejoin: round; }
+.ghost-label { font-family: var(--font); font-size: 18px; font-weight: 500; fill: #1d4ed8; paint-order: stroke; stroke: #fff; stroke-width: 6px; stroke-linejoin: round; }
 .ghost-label.big { font-size: 28px; }
+.ghost-evidence { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ghost-evidence-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+.ref-chip.fig-ref.on { background: #e8f0ff; border-color: #cfe0ff; color: #1d4ed8; font-weight: 650; }
 .pulse-ring { transform-box: fill-box; transform-origin: center; animation: pulseRing 1.6s ease-out infinite; }
 @keyframes pulseRing { 0% { transform: scale(0.7); opacity: 0.85; } 100% { transform: scale(1.7); opacity: 0; } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }

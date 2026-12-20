@@ -17,6 +17,8 @@ import { angleColorMap } from '../render/scene';
 import { MathText, plainMath } from './mathText';
 import { exportLongImage } from './exportLongImage';
 import { isDesktopOS } from '../platform';
+import { figureFormulaLines } from '../render/layout';
+import { evidenceLabel, figIdsForStep, ghostCondIds, ghostFigIds } from '../render/evidence';
 
 /** 本机 Ollama 不需要真实 Key，自动填占位值（Ollama 会忽略 Authorization） */
 const LOCAL_KEY = 'ollama';
@@ -796,16 +798,22 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
   }, [stepIdx]);
 
   const step: Step | null = stepIdx >= 0 ? steps[stepIdx] : null;
+  const currentGhost = stepIdx < 0 && ghosts.length ? ghosts[Math.min(ghostIdx, ghosts.length - 1)] : null;
+  const ghostFigActive = useMemo(() => ghostFigIds(currentGhost, problem.figureSpec), [currentGhost, problem]);
+  const ghostConds = useMemo(() => ghostCondIds(currentGhost, problem), [currentGhost, problem]);
   const cumOps: FigureOp[] = useMemo(() => steps.slice(0, Math.max(0, stepIdx + 1)).flatMap(s => s.figOps), [steps, stepIdx]);
   const sceneIds = sol.sceneIds;
   const condMap = useMemo(() => Object.fromEntries(problem.conditions.map(c => [c.id, c])) as Record<string, Condition>, [problem]);
   const stemSegs = useMemo(() => stemSegments(problem.stem, problem.conditions), [problem]);
+  const figFormulas = useMemo(() => figureFormulaLines(problem.figureSpec), [problem]);
   const allAngleColors = useMemo(
     () => angleColorMap(problem.figureSpec, solutions.map(s => s.script.steps.flatMap(st => st.figOps))),
     [problem, solutions],
   );
   const condHighlight = new Set(step?.focus?.conds ?? []);
   step?.reasons.forEach(r => r.refs.forEach(ref => { if (/^C\d+$/.test(ref)) condHighlight.add(ref); }));
+  // 思路动画也关联题目证据：当前思路卡对应的条件在题干里高亮
+  if (stepIdx < 0) for (const c of ghostConds) if (/^C\d+$/.test(c)) condHighlight.add(c);
   // 之前步骤已经用过的条件：题干里保留浅色下划线，当前步骤用到的条件用琥珀色高亮
   const usedCondIds = useMemo(() => {
     const used = new Set<string>();
@@ -813,7 +821,18 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
     for (let i = 0; i < upTo; i++) for (const r of steps[i].reasons) for (const ref of r.refs) if (/^C\d+$/.test(ref)) used.add(ref);
     return used;
   }, [steps, stepIdx]);
-  const figActive = step?.focus?.fig ?? [];
+  // 当前步骤关联的图上证据（@focus fig + ∵ 的 fig: + @fig 指令）；思路阶段用思路卡关联的图上证据
+  const figActive = stepIdx >= 0 ? figIdsForStep(step, problem.figureSpec) : ghostFigActive;
+  const ghostRefChips = useMemo(() => {
+    if (!currentGhost) return [];
+    const conds: string[] = [];
+    for (const c of ghostConds) {
+      const cond = condMap[c];
+      if (cond && /^C\d+$/.test(c)) conds.push(cond.quote || cond.text);
+    }
+    const figs = ghostFigActive.map(evidenceLabel).filter((s, i, a) => s && a.indexOf(s) === i);
+    return [...conds, ...figs];
+  }, [currentGhost, ghostConds, ghostFigActive, condMap]);
   const stepHighlight = new Set(step?.focus?.steps ?? []);
   step?.reasons.forEach(r => r.refs.forEach(ref => { if (/^S\d+$/.test(ref)) stepHighlight.add(ref); }));
 
@@ -866,8 +885,6 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const currentGhost = stepIdx < 0 && ghosts.length ? ghosts[Math.min(ghostIdx, ghosts.length - 1)] : null;
-
   return (
     <section class="solve" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <div class="card solve-sheet paper">
@@ -900,6 +917,7 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
               <p class="fine">今天 {today}（{getGradeInfo(new Date(today + 'T12:00:00'), enrollYear).label}），已学范围 {allowedKnowledge(today, enrollYear).length} 条；本解法 knowledge：{script.meta.knowledge.join(', ')}</p>
               <p class="fine">{script.meta.knowledge.map(k => `${knowledgeName(k)}（${k}）`).join(' · ')}</p>
               {motion && <pre class="eng-pre motion-formula">{motionFormulaText(motion)}</pre>}
+              {figFormulas.length > 0 && <pre class="eng-pre figure-formula">{figFormulas.join('\n')}</pre>}
             </details>
           )}
         </div>
@@ -939,6 +957,14 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
               {currentGhost
                 ? <p class="idea-text"><MathText text={currentGhost.caption} /></p>
                 : <p class="idea-text muted">这道题不需要提前想思路，直接一步步推导。</p>}
+              {currentGhost && ghostRefChips.length > 0 && (
+                <div class="ghost-evidence refs" aria-label="思路依据">
+                  <span class="ghost-evidence-lbl">依据</span>
+                  {ghostRefChips.map((t, i) => (
+                    <span key={i} class={`ref-chip ${i < [...ghostConds].filter(c => /^C\d+$/.test(c)).length ? 'cond-ref on' : 'fig-ref on'}`}>{t}</span>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             <div class="steps-wrap">

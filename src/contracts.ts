@@ -125,7 +125,13 @@ export interface Problem {
 }
 
 // ---- MathScript-MD AST ----
-export interface GhostCard { id: string; caption: string; ops: string[]; line: number; }
+export interface GhostCard {
+  id: string; caption: string; ops: string[]; line: number;
+  /** 这张思路卡关联的图上元素（ray_XX / seg_XX / arc_XYZ / pt_X），播放时高亮 */
+  fig?: string[];
+  /** 这张思路卡关联的题目条件（C#）或前步（S#），播放时高亮题干/前步 */
+  conds?: string[];
+}
 export interface FigureOp { op: string; args: Record<string, string>; raw: string; line: number; }
 export interface CheckDecl { id: string; lets: string[]; expect: string; raw: string; line: number; }
 export interface Step {

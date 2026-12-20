@@ -2,7 +2,8 @@
 // 这里读取图例构型（FigureSpec.layout：谁在谁内部、射线的绕行顺序、直角、角平分线、中点、长度比例…），
 // 再用本地几何约束求解把点重新算到精确位置（坐标只作为「大致朝向/粗细」的初始值，不直接沿用）。
 // 解题阶段也会拿到 figureLayoutNotes() 的构型说明，用来判定分类讨论该取哪种情况。
-import type { FigureLayout, FigurePoint, FigureSpec, FigureMark } from '../contracts';
+import type { FigureLayout, FigureSpec, FigureMark } from '../contracts';
+import { sceneFromSpec, angleDeg } from './scene';
 
 const W = 1000;
 const H = 760;
@@ -300,6 +301,152 @@ export function relayoutFigureSpec(spec: FigureSpec | null | undefined): FigureS
   };
   for (const ra of layout.rightAngles ?? []) if (ra?.length === 3) addRight(ra[0], ra[1], ra[2]);
   return next;
+}
+
+/**
+ * 从题目文字（题干 + 条件）里解析出明确的几何关系，补进图例构型（layout）。
+ * 这样即使识图模型漏填 layout 的某些项，只要题干写了「∠AOB=90°」「OC 在 ∠AOB 内部」「OM 平分 ∠AOC」「M 是 AB 的中点」「AB=6cm」，
+ * 重绘时也能按这些公式/条件精确画图。
+ */
+export function enrichFigureLayout(spec: FigureSpec | null | undefined, text: string): FigureSpec | null {
+  if (!spec) return null;
+  const next: FigureSpec = { ...spec, points: (spec.points ?? []).map(p => ({ ...p })) };
+  const names = new Set(next.points.filter(p => !p.source || p.source === 'printed').map(p => p.id));
+  const L: FigureLayout = {
+    ...(spec.layout ?? {}),
+    notes: [...(spec.layout?.notes ?? [])],
+    rayOrders: (spec.layout?.rayOrders ?? []).map(r => ({ ...r, rays: [...(r.rays ?? [])] })),
+    angles: (spec.layout?.angles ?? []).map(a => ({ ...a })),
+    angleRatios: (spec.layout?.angleRatios ?? []).map(a => ({ ratio: [...a.ratio] as [number, number], parts: (a.parts ?? []).map(p => [...p] as [string, string, string]) })),
+    bisectors: (spec.layout?.bisectors ?? []).map(b => ({ ...b })),
+    rightAngles: (spec.layout?.rightAngles ?? []).map(r => [...r]),
+    pointOrders: (spec.layout?.pointOrders ?? []).map(g => [...g]),
+    midpoints: (spec.layout?.midpoints ?? []).map(m => ({ ...m, of: [...m.of] as [string, string] })),
+    lengths: (spec.layout?.lengths ?? []).map(l => ({ ...l })),
+    lengthRatios: (spec.layout?.lengthRatios ?? []).map(l => ({ ...l, parts: l.parts?.map(p => [...p]) as Array<[string, string]> })),
+  };
+  const src = text ?? '';
+  const has3 = (a: string, b: string, c: string) => names.has(a) && names.has(b) && names.has(c);
+  // 角：∠AOC = 2∠BOC（倍数/相等关系）
+  for (const m of src.matchAll(/∠\s*([A-Z])([A-Z])([A-Z])\s*=\s*(\d+(?:\.\d+)?)\s*∠\s*([A-Z])([A-Z])([A-Z])/g)) {
+    const [, a, o, b, n, c, o2, d] = m;
+    if (o !== o2 || !has3(a, o, b) || !has3(c, o, d)) continue;
+    const ratio: [number, number] = [Number(n) || 1, 1];
+    if (!L.angleRatios!.some(r => r.parts?.[0]?.join('') === `${a}${o}${b}` && r.parts?.[1]?.join('') === `${c}${o}${d}` && r.ratio[0] === ratio[0] && r.ratio[1] === ratio[1])) {
+      L.angleRatios!.push({ parts: [[a, o, b], [c, o, d]], ratio });
+    }
+  }
+  // 角：∠AOB = 90°
+  for (const m of src.matchAll(/∠\s*([A-Z])([A-Z])([A-Z])\s*=\s*(\d+(?:\.\d+)?)\s*(?:°|度)/g)) {
+    const [, a, o, b, degS] = m;
+    if (!has3(a, o, b)) continue;
+    const deg = Number(degS);
+    if (!(deg > 0 && deg < 360)) continue;
+    if (!L.angles!.some(x => x.at?.[0] === a && x.at?.[1] === o && x.at?.[2] === b && x.deg === deg)) L.angles!.push({ at: [a, o, b], deg });
+    if (Math.abs(deg - 90) < 1e-9 && !L.rightAngles!.some(x => x.join('') === `${a}${o}${b}`)) L.rightAngles!.push([a, o, b]);
+  }
+  // 角平分线：OM 平分 ∠AOC / OM 是 ∠AOC 的平分线
+  const addBis = (ray: string, at: string, ang: string) => {
+    if (!names.has(ray) || !has3(ang[0], ang[1], ang[2]) || ang[1] !== at) return;
+    if (!L.bisectors!.some(b => b.at === at && b.ray === ray && b.from === ang[0] && b.to === ang[2])) {
+      L.bisectors!.push({ at, ray, from: ang[0], to: ang[2] });
+    }
+  };
+  // 「OM 平分 ∠AOC」：第一个字母 O 是顶点，第二个字母 M 是角平分线经过的点
+  for (const m of src.matchAll(/([A-Z])([A-Z])\s*平分\s*∠?\s*([A-Z])([A-Z])([A-Z])/g)) addBis(m[2], m[1], m[3] + m[4] + m[5]);
+  for (const m of src.matchAll(/([A-Z])([A-Z])\s*是\s*∠?\s*([A-Z])([A-Z])([A-Z])\s*的?平分线/g)) addBis(m[2], m[1], m[3] + m[4] + m[5]);
+  // 中点：M 是 AB 的中点 / AB 的中点是 M
+  const addMid = (pt: string, a: string, b: string) => {
+    if (!has3(pt, a, b) || pt === a || pt === b) return;
+    if (!L.midpoints!.some(m => m.point === pt && m.of[0] === a && m.of[1] === b)) L.midpoints!.push({ point: pt, of: [a, b] });
+    if (!L.pointOrders!.some(g => g.includes(a) && g.includes(pt) && g.includes(b))) L.pointOrders!.push([a, pt, b]);
+  };
+  for (const m of src.matchAll(/([A-Z])\s*是\s*(?:线段)?\s*([A-Z])([A-Z])\s*的?\s*中点/g)) addMid(m[1], m[2], m[3]);
+  for (const m of src.matchAll(/(?:线段)?\s*([A-Z])([A-Z])\s*的中点\s*(?:是|为)\s*([A-Z])/g)) addMid(m[3], m[1], m[2]);
+  // 线段长度比例：AB:BC = 2:1（先于单条长度解析，避免把 "AB:BC=2" 误当成长度）
+  for (const m of src.matchAll(/(^|[^A-Z∠])([A-Z])([A-Z])\s*:\s*([A-Z])([A-Z])\s*=\s*(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)/g)) {
+    const [, , a, b, c, d, r0s, r1s] = m;
+    if (a === c && b === d) continue;
+    if (![a, b, c, d].every(x => names.has(x))) continue;
+    const r0 = Number(r0s), r1 = Number(r1s);
+    if (!(r0 > 0) || !(r1 > 0)) continue;
+    if (!L.lengthRatios!.some(l => l.parts?.[0]?.join('') === `${a}${b}` && l.parts?.[1]?.join('') === `${c}${d}` && l.ratio[0] === r0 && l.ratio[1] === r1)) {
+      L.lengthRatios!.push({ parts: [[a, b], [c, d]], ratio: [r0, r1] });
+    }
+  }
+  // 线段长度：AB = 6cm（避免匹配 ∠AOB=90° 中的 "OB="）
+  for (const m of src.matchAll(/(^|[^A-Z∠a-z])([A-Z])([A-Z])\s*=\s*(\d+(?:\.\d+)?)\s*(?:cm|厘米|mm|毫米|米|m(?![a-z]))?/g)) {
+    const [, , a, b, lenS] = m;
+    if (a === b || !names.has(a) || !names.has(b)) continue;
+    const len = Number(lenS);
+    if (!(len > 0)) continue;
+    if (!L.lengths!.some(l => l.a === a && l.b === b && l.len === len)) L.lengths!.push({ a, b, len });
+  }
+  // 「射线 OC 在 ∠AOB 内部 / 外部」：图例构型缺失时按文字补射线顺序
+  for (const m of src.matchAll(/(?:射线)?\s*([A-Z])\s*在\s*∠\s*([A-Z])([A-Z])([A-Z])\s*的?\s*(内部|外部|内|外)/g)) {
+    const [, x, a, o, b, where] = m;
+    if (!has3(a, o, b) || !names.has(x)) continue;
+    const inside = where.startsWith('内');
+    const note = `射线 ${o}${x} 在 ∠${a}${o}${b} ${inside ? '内部' : '外部'}`;
+    if (!L.notes!.includes(note)) L.notes!.push(note);
+    if (!L.rayOrders!.some(r => r.at === o)) {
+      L.rayOrders!.push({ at: o, rays: inside ? [a, x, b] : [a, b, x] });
+    }
+  }
+  next.layout = L;
+  return next;
+}
+
+/**
+ * 图元公式（工程模式/调试可见）：把当前图形按「公式」列出来——
+ * 每个顶点的射线方向角、相邻射线夹出的角、已知角度、每条线段两端点与长度公式。
+ */
+export function figureFormulaLines(spec: FigureSpec | null | undefined): string[] {
+  if (!spec) return [];
+  const scene = sceneFromSpec(spec);
+  const out: string[] = [];
+  const fmt = (n: number) => (Math.abs(n - Math.round(n)) < 0.05 ? String(Math.round(n)) : n.toFixed(1));
+  // 顶点：按射线类型元素分组
+  const byVertex: Record<string, Array<{ to: string; rad: number }>> = {};
+  for (const r of scene.rays) {
+    if (r.type !== 'ray' && r.type !== 'line') continue;
+    const o = scene.pos[r.from], p = scene.pos[r.to];
+    if (!o || !p) continue;
+    const rad = (Math.atan2(-(p.y - o.y), p.x - o.x) / DEG + 360) % 360;
+    (byVertex[r.from] ??= []).push({ to: r.to, rad });
+  }
+  for (const [v, arr] of Object.entries(byVertex)) {
+    if (arr.length < 1) continue;
+    arr.sort((a, b) => a.rad - b.rad);
+    // 以图例构型里该顶点的第一条射线为基准（没有则取最靠近 0° 的那条），从它开始逆时针列方向角
+    const first = (spec.layout?.rayOrders ?? []).find(r => r.at === v)?.rays?.[0];
+    const bi = first ? arr.findIndex(a => a.to === first) : 0;
+    if (bi > 0) arr.push(...arr.splice(0, bi));
+    const base = arr[0].rad;
+    const rel = arr.map(a => ({ to: a.to, deg: (a.rad - base + 360) % 360 }));
+    out.push(`顶点 ${v}：射线方向角 θ(${v}${rel[0].to}) = 0°；` + rel.slice(1).map(r => `θ(${v}${r.to}) = ${fmt(r.deg)}°`).join('；'));
+    if (rel.length >= 2) {
+      const angles: string[] = [];
+      for (let i = 0; i < rel.length - 1; i++) angles.push(`∠${rel[i].to}${v}${rel[i + 1].to} = ${fmt(rel[i + 1].deg - rel[i].deg)}°`);
+      angles.push(`∠${rel[0].to}${v}${rel[rel.length - 1].to} = ${fmt(rel[rel.length - 1].deg - rel[0].deg)}°`);
+      out.push(`  相邻射线夹角：${angles.join('，')}`);
+    }
+  }
+  for (const r of scene.rays) {
+    if (r.type !== 'segment') continue;
+    const a = scene.pos[r.from], b = scene.pos[r.to];
+    if (!a || !b) continue;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    out.push(`线段 ${r.from}${r.to}：${r.from}(${fmt(a.x)}, ${fmt(a.y)})、${r.to}(${fmt(b.x)}, ${fmt(b.y)})；|${r.from}${r.to}| = √((${r.to}x−${r.from}x)²+(${r.to}y−${r.from}y)²) = ${fmt(len)} px`);
+  }
+  // 已知角度（来自图例构型/题干）
+  const known = (spec.layout?.angles ?? []).filter(a => a?.at?.length === 3 && typeof a.deg === 'number').map(a => `∠${a.at.join('')} = ${a.deg}°`);
+  if (known.length) out.push(`已知角公式：${[...new Set(known)].join('，')}`);
+  for (const b of spec.layout?.bisectors ?? []) out.push(`平分线公式：θ(${b.at}${b.ray}) = (θ(${b.at}${b.from}) + θ(${b.at}${b.to})) / 2`);
+  for (const l of spec.layout?.lengths ?? []) if (l?.a && l?.b && typeof l.len === 'number') out.push(`已知长度公式：|${l.a}${l.b}| = ${l.len}`);
+  const degs = scene.arcs.map(a => ({ key: angleDeg(scene.pos[a.at[0]], scene.pos[a.at[1]], scene.pos[a.at[2]]), name: a.at.join('') }));
+  if (degs.length) out.push(`图中角弧：${degs.map(d => `∠${d.name} = ${fmt(d.key)}°`).join('，')}`);
+  return out;
 }
 
 /** 把图例构型转成给讲解模型看的文字说明（判定分类讨论、选择构型用）。 */

@@ -11,7 +11,8 @@ import { gate, analyzeText, buildProblem } from '../src/ai/pipeline';
 import { classifyModel, buildModelReport, recommendModels } from '../src/ai/modelFit';
 import { chat, preloadModel, ollamaRoot, listModels } from '../src/ai/client';
 import { isDesktopOS } from '../src/platform';
-import { relayoutFigureSpec, figureLayoutNotes } from '../src/render/layout';
+import { relayoutFigureSpec, figureLayoutNotes, enrichFigureLayout, figureFormulaLines } from '../src/render/layout';
+import { expandFigureEvidence, figIdsForStep, ghostFigIds, ghostCondIds, evidenceLabel } from '../src/render/evidence';
 import type { ProviderDef } from '../src/contracts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -506,6 +507,74 @@ console.log('\n[12] 图例构型重绘（不直接粘贴照片估读坐标；按
   const pp: Record<string, { x: number; y: number }> = {};
   for (const p of probLay.figureSpec.points) pp[p.id] = { x: p.x * 1000, y: p.y * 760 };
   check('buildProblem 自动按图例构型重绘：problem.figureSpec 的 ∠AOB=90°、∠AOC=30°', Math.abs(angleDeg(pp.A, pp.O, pp.B) - 90) < 0.5 && Math.abs(angleDeg(pp.A, pp.O, pp.C) - 30) < 0.5 && probLay.system === 'angle');
+}
+
+console.log('\n[13] 图纸/题干证据联动：角与线段亮/暗两态、思路动画关联图纸与条件、图元公式');
+{
+  const P = (id: string, x: number, y: number) => ({ id, x, y, label: id, source: 'printed' as const });
+  const R = (from: string, through: string) => ({ type: 'ray' as const, from, through, source: 'printed' as const });
+  const roughIn = {
+    points: [P('O', 0.3, 0.7), P('A', 0.82, 0.76), P('B', 0.34, 0.18), P('C', 0.58, 0.52), P('M', 0.5, 0.62)],
+    elements: [R('O', 'A'), R('O', 'C'), R('O', 'B'), R('O', 'M'), { type: 'angleArc' as const, at: ['A', 'O', 'B'] as [string, string, string], source: 'printed' as const }, { type: 'angleArc' as const, at: ['A', 'O', 'C'] as [string, string, string], source: 'printed' as const }],
+    marks: [{ kind: 'rightAngle' as const, refs: ['AOB'], source: 'printed' as const }, { kind: 'equalArc' as const, refs: ['arc_AOM'], source: 'printed' as const }],
+  };
+  // 13.1 解析 @ghost 的 fig= / cond= 证据关联字段
+  const parsedGhost = parseScript(`# 解法一 · 测试\n@meta group=测试 ease=1 answer="45°"\n## 思路\n@ghost G1 "OC 把 ∠AOB 分成两个角。" fig=ray_OA,ray_OC,arc_AOB cond=C1,C2 arc OA>OC "∠AOC" ; split AOC:2\n## 步骤\n### S1\n∵ C1\n@focus cond=C1\n∴ ∠A=45°\n@check K1 | let a=45; expect a=45\n`);
+  const g1 = parsedGhost.ghosts[0];
+  check('@ghost 解析 fig= / cond=，且绘图 op 保持原样', !!g1 && g1.fig?.join(',') === 'ray_OA,ray_OC,arc_AOB' && g1.conds?.join(',') === 'C1,C2' && g1.ops.length === 2 && g1.ops[0].startsWith('arc OA>OC') && g1.ops[1].startsWith('split AOC:2'), JSON.stringify(g1));
+  check('@ghost 证据字段不触发“未知操作”或“旁白含数字”校验', !parsedGhost.errors.some(e => /ghost/i.test(e.msg)) && parsedGhost.ghosts.length === 1);
+  // 13.2 角 → 弧 + 两条边 + 顶点一起高亮；线段 → 端点 + 刻度
+  const evArc = expandFigureEvidence(['arc_AOC'], roughIn);
+  check('引用角 arc_AOC：高亮角弧本身 + 两条边 ray_OA/ray_OC + 顶点 O 与点 A、C', ['arc_AOC', 'ray_OA', 'ray_OC', 'pt_O', 'pt_A', 'pt_C'].every(id => evArc.has(id)), JSON.stringify([...evArc]));
+  const evRight = expandFigureEvidence(['arc_AOB'], roughIn);
+  check('引用 ∠AOB：连带高亮该角的直角记号 right_AOB', evRight.has('right_AOB') && evRight.has('arc_AOB') && evRight.has('ray_OA') && evRight.has('ray_OB'), JSON.stringify([...evRight]));
+  const segSpec = { points: [P('A', 0.2, 0.5), P('B', 0.8, 0.5), P('M', 0.5, 0.5)], elements: [{ type: 'segment' as const, from: 'A', to: 'B', source: 'printed' as const }, { type: 'segment' as const, from: 'A', to: 'M', source: 'printed' as const }], marks: [{ kind: 'equalTick' as const, refs: ['seg_AM'], source: 'printed' as const }] };
+  const evSeg = expandFigureEvidence(['seg_AM'], segSpec);
+  check('引用线段 seg_AM：高亮线段本身 + 两端点 + 等长刻度', evSeg.has('seg_AM') && evSeg.has('pt_A') && evSeg.has('pt_M') && [...evSeg].some(x => x.includes('equalTick') || x.includes('tick')), JSON.stringify([...evSeg]));
+  // 13.3 当前步骤证据 = @focus fig + ∵ 的 fig: + 本步 @fig 指令目标
+  const stepEv = parseScript(`# 解法一 · 测试\n@meta group=测试 ease=1 answer="45°"\n## 步骤\n### S1\n∵ C1,fig:ray_OB | 由图可知\n@focus cond=C1 fig=arc_AOC\n∴ ∠AOC=30°\n### S2\n∵ S1 | 合并\n@focus cond=C1 fig=arc_AOB\n∴ ∠AOB=90°\n@fig arc arc_MON text="∠MON" ; pulse arc_MON\n@check K1 | let a=90; expect a=90\n`).steps;
+  const step1Ids = figIdsForStep(stepEv[0], roughIn);
+  check('步骤证据：@focus fig=arc_AOC + ∵ 的 fig:ray_OB 一起高亮（角的两边/顶点 + 射线）', ['arc_AOC', 'ray_OA', 'ray_OC', 'ray_OB', 'pt_A', 'pt_C', 'pt_O'].every(id => step1Ids.includes(id)), JSON.stringify(step1Ids));
+  const step2Ids = figIdsForStep(stepEv[1], roughIn);
+  check('步骤证据：@fig arc arc_MON 的目标也纳入高亮', step2Ids.includes('arc_MON'), JSON.stringify(step2Ids));
+  // 13.4 思路动画关联图纸元素（显式 fig= 与自动推断）与题干条件
+  const demoG = parseScript(DEMO_MD).ghosts[0];
+  const demoGhostFig = ghostFigIds(demoG, DEMO_PROBLEM.figureSpec);
+  check('思路卡 G1（显式 fig=）：高亮 ray_OA/OC/OB 与 arc_AOB 的边和顶点', ['ray_OA', 'ray_OC', 'ray_OB', 'arc_AOB', 'pt_A', 'pt_O', 'pt_B'].every(id => demoGhostFig.includes(id)), JSON.stringify(demoGhostFig));
+  const demoGhostConds = ghostCondIds(demoG, DEMO_PROBLEM);
+  check('思路卡 G1（显式 cond=C1,C2）：关联条件 C1、C2', demoGhostConds.has('C1') && demoGhostConds.has('C2') && demoGhostConds.size === 2, JSON.stringify([...demoGhostConds]));
+  const autoGhost = { id: 'G9', caption: 'OM 把 ∠AOC 分成相等的两个角。', ops: ['arc OA>OC "∠AOC"', 'split AOC:2'], line: 1 };
+  const autoFig = ghostFigIds(autoGhost, DEMO_PROBLEM.figureSpec);
+  check('思路卡（未写 fig=）：从 arc OA>OC 与 split AOC:2 自动推断出角 AOC、OA、OC', ['arc_AOC', 'ray_OA', 'ray_OC'].every(id => autoFig.includes(id)), JSON.stringify(autoFig));
+  const autoConds = ghostCondIds(autoGhost, DEMO_PROBLEM);
+  check('思路卡（未写 cond=）：按角名 ∠AOC 与关键词“平分”匹配到条件 C3（OM 平分 ∠AOC）', autoConds.has('C3'), JSON.stringify([...autoConds]));
+  check('证据标签：arc_AOC → ∠AOC、seg_AB → AB、ray_OA → OA', evidenceLabel('arc_AOC') === '∠AOC' && evidenceLabel('seg_AB') === 'AB' && evidenceLabel('ray_OA') === 'OA');
+  // 13.5 从题目文字补图例构型 → 按公式重绘（题干写了 OC 在内部、∠AOB=90°、∠AOC=30°、OM 平分 ∠AOC）
+  const text = '如图，∠AOB=90°，射线OC在∠AOB的内部，∠AOC=30°，OM平分∠AOC，求∠BOM的度数。';
+  const enriched = enrichFigureLayout(roughIn, text)!;
+  const reText = relayoutFigureSpec(enriched)!;
+  const posT: Record<string, { x: number; y: number }> = {};
+  for (const p of reText.points) posT[p.id] = { x: p.x * 1000, y: p.y * 760 };
+  const tAOB = angleDeg(posT.A, posT.O, posT.B), tAOC = angleDeg(posT.A, posT.O, posT.C), tAOM = angleDeg(posT.A, posT.O, posT.M), tMOC = angleDeg(posT.M, posT.O, posT.C);
+  check('文字条件自动补构型并重绘：∠AOB=90°、∠AOC=30°、OC 在内、OM 平分 ∠AOC（∠AOM=∠MOC）', Math.abs(tAOB - 90) < 0.5 && Math.abs(tAOC - 30) < 0.5 && Math.abs(tAOM - 15) < 0.5 && Math.abs(tMOC - 15) < 0.5, JSON.stringify({ tAOB, tAOC, tAOM, tMOC }));
+  check('构型里自动补上 rayOrders（OC 在内部 → A,C,…）与 bisectors、rightAngles', !!enriched.layout?.rayOrders?.some(r => r.at === 'O' && r.rays[0] === 'A' && r.rays[1] === 'C') && !!enriched.layout?.bisectors?.some(b => b.ray === 'M' && b.at === 'O') && !!enriched.layout?.rightAngles?.some(r => r.join('') === 'AOB'), JSON.stringify(enriched.layout).slice(0, 240));
+  // 13.6 线段文字条件：M 是 AB 中点、AB=6cm
+  const segPlain = { points: [P('A', 0.2, 0.5), P('B', 0.8, 0.52), P('M', 0.65, 0.56)], elements: [{ type: 'segment' as const, from: 'A', to: 'B', source: 'printed' as const }, { type: 'segment' as const, from: 'A', to: 'M', source: 'printed' as const }] };
+  const segRe = relayoutFigureSpec(enrichFigureLayout(segPlain, '点M是AB的中点，AB=6cm，求AM的长。'))!;
+  const psT: Record<string, { x: number; y: number }> = {};
+  for (const p of segRe.points) psT[p.id] = { x: p.x * 1000, y: p.y * 760 };
+  const amT = Math.hypot(psT.M.x - psT.A.x, psT.M.y - psT.A.y), mbT = Math.hypot(psT.B.x - psT.M.x, psT.B.y - psT.M.y);
+  check('线段文字条件自动补构型并重绘：A、M、B 共线且 AM=MB', Math.abs(angleDeg(psT.A, psT.M, psT.B) - 180) < 0.5 && Math.abs(amT - mbT) < 0.5 && psT.A.x < psT.M.x && psT.M.x < psT.B.x, JSON.stringify({ amT, mbT }));
+  // 13.7 图元公式清单（工程模式可见）
+  const formulas = figureFormulaLines(reText);
+  check('图元公式：列出顶点射线方向角、相邻夹角、已知角公式与平分线公式', formulas.some(s => s.includes('顶点 O') && s.includes('θ(OA) = 0°') && s.includes('θ(OM) = 15°') && s.includes('θ(OC) = 30°') && s.includes('θ(OB) = 90°')) && formulas.some(s => s.includes('相邻射线夹角') && s.includes('∠AOM = 15°') && s.includes('∠MOC = 15°') && s.includes('∠COB = 60°') && s.includes('∠AOB = 90°')) && formulas.some(s => s.includes('已知角公式') && s.includes('∠AOC = 30°')) && formulas.some(s => s.includes('平分线公式：θ(OM)')), JSON.stringify(formulas).slice(0, 360));
+  const segFormulas = figureFormulaLines(segRe);
+  check('图元公式：线段列出两端点与长度公式', segFormulas.some(s => s.includes('线段 AB') && s.includes('|AB| = √(')) && segFormulas.some(s => s.includes('已知长度公式：|AB| = 6')), JSON.stringify(segFormulas).slice(0, 240));
+  // 13.8 校验器：@ghost 的 fig=/cond= 必须存在
+  const badGhostMd = `# 解法一 · 测试\n@meta group=测试 ease=1 answer="45°"\n## 思路\n@ghost G1 "旁白" fig=arc_ZZZ cond=C9 arc OA>OC "∠AOC"\n## 步骤\n### S1\n∵ C1\n@focus cond=C1\n∴ ∠A=45°\n@check K1 | let a=45; expect a=45\n`;
+  const badGhost = parseScript(badGhostMd);
+  const badV = verifyScript(badGhost, DEMO_PROBLEM, { allowedIds: new Set(allowedKnowledge('2026-12-20', 2020).map(e => e.id)), sceneIds: sceneIdsFor(DEMO_PROBLEM.figureSpec), system: 'angle' });
+  check('校验器：@ghost 的 fig=/cond= 引用不存在的图元/条件会报错', badV.issues.some(i => i.code === 'E_GHOST_FIG') && badV.issues.some(i => i.code === 'E_GHOST_COND'), JSON.stringify(badV.issues.map(i => i.code)));
 }
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

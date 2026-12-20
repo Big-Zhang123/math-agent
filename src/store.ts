@@ -176,7 +176,7 @@ export const DEMO_MOTION_MD = `# 解法一 · 动角公式
 @meta group=动角公式 ease=1 easeNote="用 t 表示 ∠AOC，再代入 t = 8" knowledge=K_ANGLE,K_ANGLE_ADD,K_ALGEBRA_EXPR case=- answer="∠AOC=48°"
 
 ## 思路
-@ghost G1 "OC 从 OA 出发，每秒转过的角度一样；要求的是它转 t 秒后与 OA 的夹角。" arc OA>OC "∠AOC" ; move A->C "t 秒"
+@ghost G1 "OC 从 OA 出发，每秒转过的角度一样；要求的是它转 t 秒后与 OA 的夹角。" fig=ray_OA,ray_OB,ray_OC,arc_AOC cond=C2 arc OA>OC "∠AOC" ; move A->C "t 秒"
 
 ## 运动
 @time 0..12 step=0.05 unit=s
@@ -211,9 +211,9 @@ export const DEMO_MD = `# 解法一 · 整体法
 @meta group=整体法 ease=1 easeNote="不设未知数，把 ∠MOC 与 ∠CON 合起来看" knowledge=K_ANGLE_BISECTOR,K_ANGLE_ADD,M_DOUBLE_BISECTOR case=- answer="∠MON=45°"
 
 ## 思路
-@ghost G1 "∠AOC 和 ∠BOC 拼成 ∠AOB，要求的是 ∠MON。" arc OA>OC "∠AOC" ; arc OC>OB "∠BOC" ; arc OA>OB "∠AOB"
-@ghost G2 "OM 把 ∠AOC 分成相等的两个角，ON 把 ∠BOC 分成相等的两个角。" split AOC:2 ; split BOC:2
-@ghost G3 "∠MON 正好是 ∠MOC 与 ∠CON 的和。" arc OM>ON "∠MON"
+@ghost G1 "∠AOC 和 ∠BOC 拼成 ∠AOB，要求的是 ∠MON。" fig=ray_OA,ray_OC,ray_OB,arc_AOB cond=C1,C2 arc OA>OC "∠AOC" ; arc OC>OB "∠BOC" ; arc OA>OB "∠AOB"
+@ghost G2 "OM 把 ∠AOC 分成相等的两个角，ON 把 ∠BOC 分成相等的两个角。" fig=ray_OM,ray_ON,arc_AOC,arc_BOC cond=C3,C4 split AOC:2 ; split BOC:2
+@ghost G3 "∠MON 正好是 ∠MOC 与 ∠CON 的和。" fig=ray_OM,ray_ON,arc_MON cond=C3,C4 arc OM>ON "∠MON"
 
 ## 步骤
 ### S1 :recall
@@ -250,8 +250,8 @@ export const DEMO_MD_2 = `# 解法二 · 设元法
 @meta group=设元法 ease=2 easeNote="设 ∠AOC = x，把 ∠MOC 与 ∠CON 都用 x 表示" knowledge=K_ANGLE_BISECTOR,K_ANGLE_ADD,K_LINEAR_EQ case=- answer="∠MON=45°"
 
 ## 思路
-@ghost G1 "把 ∠AOC 记作 x，∠BOC 用含 x 的式子表示。" arc OA>OC "∠AOC" ; arc OC>OB "∠BOC"
-@ghost G2 "OM、ON 分别把 ∠AOC、∠BOC 分成相等的两个角。" split AOC:2 ; split BOC:2
+@ghost G1 "把 ∠AOC 记作 x，∠BOC 用含 x 的式子表示。" fig=ray_OA,ray_OC,ray_OB,arc_AOC,arc_BOC cond=C1,C2 arc OA>OC "∠AOC" ; arc OC>OB "∠BOC"
+@ghost G2 "OM、ON 分别把 ∠AOC、∠BOC 分成相等的两个角。" fig=ray_OM,ray_ON,arc_AOC,arc_BOC cond=C3,C4 split AOC:2 ; split BOC:2
 
 ## 步骤
 ### S1

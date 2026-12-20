@@ -4,6 +4,7 @@ import {
   sceneFromSpec, anchorOf, arcPath, arcFromNames, segId, angleColorMap, angleKeyFromId, type Scene, type Vec,
 } from '../render/scene';
 import { evalMotion, motionTrail } from '../render/motion';
+import { expandFigureEvidence } from '../render/evidence';
 
 interface Props {
   spec?: FigureSpec | null;
@@ -100,7 +101,16 @@ function GhostLayer({ scene, card }: { scene: Scene; card: GhostCard }) {
 
 export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColors, motion = null, motionT, height = 300 }: Props) {
   const scene = useMemo(() => sceneFromSpec(spec), [spec]);
-  const active = useMemo(() => new Set(activeIds.map(a => a.replace(/^fig:/, ''))), [activeIds]);
+  // 当前推导/思路卡关联的图上证据（角 → 两边+顶点+弧；线段 → 两端点+刻度；射线 → 顶点+方向点）
+  const active = useMemo(() => expandFigureEvidence(activeIds, spec), [activeIds, spec]);
+  const activeAngleKeys = useMemo(() => new Set([...active].map(x => angleKeyFromId(x)).filter((x): x is string => !!x)), [active]);
+  const focusMode = active.size > 0;
+  /** 元素是否处于「亮」状态：自身被引用，或与引用的角是同一个角（弧/度数/脉冲同色同亮） */
+  const isOn = (id: string): boolean => {
+    if (active.has(id)) return true;
+    const k = angleKeyFromId(id);
+    return !!k && activeAngleKeys.has(k);
+  };
   const autoColors = useMemo(() => angleColorMap(spec, [ops]), [spec, ops]);
   const colors = angleColors ?? autoColors;
   const motionState = useMemo(
@@ -175,13 +185,15 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
   const ink = '#1d1d1f';
   const given = '#b7791f';
   const derived = '#c2410c';
-  const activeColor = '#b7791f';
+  // 证据高亮用蓝色；角弧保留每个角自己的固定颜色（同色高亮光晕 + 加粗），无关元素变暗
+  const activeColor = '#2563eb';
+  const DIM = 0.16;
 
-  const renderArc = (key: string, path: string, cls: string, color: string, marks: number, isActive: boolean, dashed = false) => (
-    <g key={key} class={`${cls} ${isActive ? 'is-active' : ''}`}>
-      {isActive && <path d={path} fill="none" stroke={color} stroke-width="11" stroke-linecap="round" opacity="0.16" />}
+  const renderArc = (key: string, path: string, cls: string, color: string, marks: number, isActive: boolean, dashed = false, dim = false) => (
+    <g key={key} class={`${cls} ${isActive ? 'is-active' : ''} ${dim ? 'is-dim' : ''}`}>
+      {isActive && <path d={path} fill="none" stroke={color} stroke-width="16" stroke-linecap="round" opacity="0.28" />}
       {[0, 1, 2].slice(0, Math.max(1, marks)).map(k => (
-        <path key={k} d={path} fill="none" stroke={color} stroke-width={(isActive ? 4.2 : 3) - k * 0.4} stroke-linecap="round"
+        <path key={k} d={path} fill="none" stroke={color} stroke-width={(isActive ? 4.8 : 3) - k * 0.4} stroke-linecap="round"
           stroke-dasharray={dashed ? '10 7' : undefined}
           transform={k ? `translate(0 ${k * 7})` : undefined} opacity={k ? 0.8 : 1} />
       ))}
@@ -220,13 +232,14 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
         {scene.rays.map(r => {
           const id = r.id;
           if (hidden.has(id)) return null;
-          const isActive = active.has(id);
+          const isActive = isOn(id);
+          const isDim = focusMode && !isActive;
           const isDerived = derivedIds.has(id);
           const color = isActive ? activeColor : isDerived ? derived : ink;
           return (
-            <g key={id} data-id={id} class={`fig-ray ${isActive ? 'is-active' : ''}`}>
-              <line x1={r.a.x} y1={r.a.y} x2={r.b.x} y2={r.b.y} stroke={isActive ? 'rgba(183,121,31,0.16)' : 'transparent'} stroke-width="14" stroke-linecap="round" />
-              <line x1={r.a.x} y1={r.a.y} x2={r.b.x} y2={r.b.y} stroke={color} stroke-width={isActive ? 3.4 : isDerived ? 2.6 : 2.2}
+            <g key={id} data-id={id} class={`fig-ray ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? DIM : 1}>
+              <line x1={r.a.x} y1={r.a.y} x2={r.b.x} y2={r.b.y} stroke={isActive ? 'rgba(37,99,235,0.18)' : 'transparent'} stroke-width={isActive ? 20 : 14} stroke-linecap="round" />
+              <line x1={r.a.x} y1={r.a.y} x2={r.b.x} y2={r.b.y} stroke={color} stroke-width={isActive ? 4.2 : isDerived ? 2.6 : 2.2}
                 stroke-linecap="round" stroke-dasharray={isDerived ? '7 5' : undefined} />
             </g>
           );
@@ -235,16 +248,18 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
         {/* 弧（来自 figureSpec） */}
         {scene.arcs.map(arc => {
           const o = scene.pos[arc.at[1]]; if (!o) return null;
-          const isActive = active.has(arc.id);
           const id = arc.id;
+          const isActive = isOn(id);
+          const isDim = focusMode && !isActive;
           if (hidden.has(id)) return null;
           const path = arcPath(o, arc.a1, arc.a2, arc.radius);
           const mid = (arc.a1 + arc.a2) / 2;
           const split = splitArcs.find(s => s.id === id);
           const ac = angleColor(id, given);
           return (
-            <g key={id} data-id={id} data-angle={angleKeyFromId(id) ?? undefined}>
-              {renderArc(id, path, 'fig-arc angle-arc', ac, arc.marks, isActive)}
+            <g key={id} data-id={id} data-angle={angleKeyFromId(id) ?? undefined} class={`fig-arc-group ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? DIM : 1}>
+              {renderArc(id, path, 'fig-arc angle-arc', ac, arc.marks, isActive, false, isDim)}
+              {/* 角弧保留固定色；亮度/变暗由外层 group 与光晕控制 */}
               {split && [1, 2].slice(0, Math.max(0, split.into - 1)).map(k => (
                 <line key={k} x1={o.x} y1={o.y} x2={o.x + Math.cos(arc.a1 + (arc.a2 - arc.a1) * k / split.into) * (arc.radius + 16)}
                   y2={o.y + Math.sin(arc.a1 + (arc.a2 - arc.a1) * k / split.into) * (arc.radius + 16)} stroke={derived} stroke-width="1.6" stroke-dasharray="3 4" />
@@ -257,6 +272,8 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
 
         {/* marks */}
         {scene.marks.map(m => {
+          const onM = isOn(m.id);
+          const dimM = focusMode && !onM;
           if (m.kind === 'rightAngle' && m.refs.length >= 3) {
             const [A, O, B] = m.refs;
             const pa = scene.pos[A], po = scene.pos[O], pb = scene.pos[B];
@@ -267,43 +284,51 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
             const p1 = { x: po.x + u.x * s, y: po.y + u.y * s };
             const p2 = { x: po.x + (u.x + v.x) * s, y: po.y + (u.y + v.y) * s };
             const p3 = { x: po.x + v.x * s, y: po.y + v.y * s };
-            const on = active.has(m.id);
-            return <path key={m.id} d={`M ${p1.x} ${p1.y} L ${p2.x} ${p2.y} L ${p3.x} ${p3.y}`} fill="none" stroke={on ? activeColor : given} stroke-width={on ? 3.2 : 2.2} stroke-linejoin="round" />;
+            return <path key={m.id} data-id={m.id} class={`fig-mark ${onM ? 'is-active' : ''} ${dimM ? 'is-dim' : ''}`} opacity={dimM ? DIM : 1} d={`M ${p1.x} ${p1.y} L ${p2.x} ${p2.y} L ${p3.x} ${p3.y}`} fill="none" stroke={onM ? activeColor : given} stroke-width={onM ? 3.6 : 2.2} stroke-linejoin="round" />;
           }
-          if (m.kind === 'equalTick') return <g key={m.id}>{tickMarks(m.refs[0]?.replace(/^seg_/, '') ?? '', 1, given)}</g>;
+          if (m.kind === 'equalTick') return <g key={m.id} class={dimM ? 'is-dim' : ''} opacity={dimM ? DIM : 1}>{tickMarks(m.refs[0]?.replace(/^seg_/, '') ?? '', 1, onM ? activeColor : given)}</g>;
           if (m.kind === 'midpoint') {
             const p = scene.pos[m.refs[0]?.replace(/^pt_/, '') ?? ''];
             if (!p) return null;
-            return <circle key={m.id} cx={p.x} cy={p.y} r="5" fill="#fff" stroke={given} stroke-width="2.2" />;
+            return <circle key={m.id} class={dimM ? 'is-dim' : ''} opacity={dimM ? DIM : 1} cx={p.x} cy={p.y} r="5" fill="#fff" stroke={onM ? activeColor : given} stroke-width={onM ? 3.2 : 2.2} />;
           }
           return null;
         })}
 
         {/* @fig ticks / badges */}
-        {ticks.map((t, i) => <g key={`tick-${i}`}>{tickMarks(t.seg, t.count, t.derived ? derived : given)}</g>)}
+        {ticks.map((t, i) => {
+          const onT = isOn(`seg_${t.seg}`) || isOn(`tick_${t.seg}`);
+          const dimT = focusMode && !onT;
+          return <g key={`tick-${i}`} class={dimT ? 'is-dim' : ''} opacity={dimT ? DIM : 1}>{tickMarks(t.seg, t.count, onT ? activeColor : t.derived ? derived : given)}</g>;
+        })}
         {badges.map((b, i) => {
           const p = scene.pos[b.point]; if (!p) return null;
-          return <circle key={`badge-${i}`} cx={p.x} cy={p.y} r="6" fill="#fff" stroke={derived} stroke-width="2.4" />;
+          const onB = isOn(`pt_${b.point}`);
+          const dimB = focusMode && !onB;
+          return <circle key={`badge-${i}`} class={dimB ? 'is-dim' : ''} opacity={dimB ? DIM : 1} cx={p.x} cy={p.y} r="6" fill="#fff" stroke={onB ? activeColor : derived} stroke-width="2.4" />;
         })}
 
         {/* 点 */}
         {scene.points.map(p => {
           if (hidden.has(p.id) || motionPointIds.has(p.name)) return null;
-          const isActive = active.has(p.id);
+          const isActive = isOn(p.id);
+          const isDim = focusMode && !isActive;
           return (
-            <g key={p.id} data-id={p.id}>
-              <circle cx={p.x} cy={p.y} r={isActive ? 5.6 : 4.2} fill={isActive ? activeColor : ink} />
-              {pulse.has(p.id) && <circle cx={p.x} cy={p.y} r="14" fill="none" stroke={derived} stroke-width="2" class="pulse-ring" />}
+            <g key={p.id} data-id={p.id} class={`fig-point ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? 0.28 : 1}>
+              <circle cx={p.x} cy={p.y} r={isActive ? 6 : 4.2} fill={isActive ? activeColor : ink} />
+              {pulse.has(p.id) && <circle cx={p.x} cy={p.y} r="14" fill="none" stroke={isActive ? activeColor : derived} stroke-width="2.2" class="pulse-ring" />}
             </g>
           );
         })}
 
         {/* 文本标签 */}
-        {scene.texts.map(t => (
-          (hidden.has(t.id) || motionPointIds.has(t.text.trim())) ? null : (
-            <text key={t.id} x={t.x} y={t.y} class="fig-label" fill={active.has(t.id) ? activeColor : ink}>{t.text}</text>
-          )
-        ))}
+        {scene.texts.map(t => {
+          const onT = isOn(t.id);
+          const dimT = focusMode && !onT;
+          return (hidden.has(t.id) || motionPointIds.has(t.text.trim())) ? null : (
+            <text key={t.id} x={t.x} y={t.y} class={`fig-label ${onT ? 'is-active' : ''} ${dimT ? 'is-dim' : ''}`} opacity={dimT ? 0.28 : 1} fill={onT ? activeColor : ink}>{t.text}</text>
+          );
+        })}
 
         {/* @fig 新增弧 */}
         {extraArcs.map((ea, i) => {
@@ -314,9 +339,11 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
           const path = arcPath(o, base.a1, base.a2, base.radius + 24);
           const mid = (base.a1 + base.a2) / 2;
           const ac = angleColor(ea.id, ea.derived ? derived : given);
+          const onA = isOn(ea.id);
+          const dimA = focusMode && !onA;
           return (
-            <g key={`xa-${i}`} class={ea.derived ? 'derived-group' : 'given-group'} data-angle={angleKeyFromId(ea.id) ?? undefined}>
-              {renderArc(`xa-${i}`, path, 'fig-arc derived-arc angle-arc', ac, ea.marks, false, ea.derived)}
+            <g key={`xa-${i}`} class={`${ea.derived ? 'derived-group' : 'given-group'} ${onA ? 'is-active' : ''} ${dimA ? 'is-dim' : ''}`} opacity={dimA ? DIM : 1} data-angle={angleKeyFromId(ea.id) ?? undefined}>
+              {renderArc(`xa-${i}`, path, 'fig-arc derived-arc angle-arc', ac, ea.marks, onA, ea.derived, dimA)}
               {ea.text && <text x={o.x + Math.cos(mid) * (base.radius + 56)} y={o.y + Math.sin(mid) * (base.radius + 56) + 6} text-anchor="middle" class="fig-value angle-value" fill={ac}>{ea.text}</text>}
             </g>
           );
@@ -326,12 +353,15 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
         {extraLabels.map((lb, i) => {
           const a = anchorOf(scene, lb.anchor); if (!a) return null;
           const ac = angleColor(lb.anchor, lb.derived ? derived : given);
-          return <text key={`xl-${i}`} x={a.x + 20} y={a.y - 14} class="fig-value angle-value" fill={ac} text-anchor="middle" data-anchor={lb.anchor}>{lb.text}</text>;
+          const onL = isOn(lb.anchor);
+          const dimL = focusMode && !onL;
+          return <text key={`xl-${i}`} x={a.x + 20} y={a.y - 14} class={`fig-value angle-value ${onL ? 'is-active' : ''} ${dimL ? 'is-dim' : ''}`} opacity={dimL ? 0.22 : 1} fill={ac} text-anchor="middle" data-anchor={lb.anchor}>{lb.text}</text>;
         })}
 
         {pulse.size > 0 && [...pulse].map(id => {
           const a = anchorOf(scene, id); if (!a) return null;
-          return <circle key={`p-${id}`} cx={a.x} cy={a.y} r="22" fill="none" stroke={angleColor(id, derived)} stroke-width="2.6" class="pulse-ring" />;
+          const onP = isOn(id);
+          return <circle key={`p-${id}`} cx={a.x} cy={a.y} r={onP ? 26 : 22} fill="none" stroke={onP ? activeColor : angleColor(id, derived)} stroke-width={onP ? 3.2 : 2.6} class="pulse-ring" />;
         })}
 
         {/* 动态几何层（## 运动）：公式在 t 时刻算出的点 / 线段 / 角 */}

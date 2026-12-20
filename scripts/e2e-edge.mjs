@@ -219,6 +219,19 @@ try {
   ok('思路层 @ghost 只画方向（图上元素存在、标签不含真实数字 45/90）',
     (await ev(`document.querySelectorAll('.ghost-arc, .ghost-arrow, .ghost-ray, .ghost-label').length`)) >= 1
     && (await ev(`(() => { const t = [...document.querySelectorAll('.ghost-label')].map(e => e.textContent).join(' '); return !/45|90/.test(t); })()`)));
+  const ideaLink = await ev(`(() => ({
+    ev: [...document.querySelectorAll('.ghost-evidence .ref-chip')].map(e => e.textContent),
+    stemOn: [...document.querySelectorAll('.stem .hl-given.on')].map(e => e.textContent),
+    dimArcs: document.querySelectorAll('.angle-arc.is-dim').length,
+    activeRays: document.querySelectorAll('.fig-ray.is-active').length,
+    dimRays: document.querySelectorAll('.fig-ray.is-dim').length,
+    ghostStroke: getComputedStyle(document.querySelector('.ghost-arc')).stroke,
+  }))()`);
+  ok('思路动画关联图纸与题干证据：思路卡的图上元素高亮/其余变暗，题干高亮对应条件并列出「依据」',
+    ideaLink.activeRays >= 3 && ideaLink.dimArcs >= 1 && ideaLink.dimRays >= 1 && ideaLink.ghostStroke === 'rgb(37, 99, 235)'
+    && ideaLink.stemOn.some(t => t.includes('∠AOB = 90°')) && ideaLink.stemOn.some(t => t.includes('OC 在 ∠AOB 的内部'))
+    && ideaLink.ev.some(t => t.includes('∠AOB = 90°')) && ideaLink.ev.some(t => t.includes('∠AOB')) && ideaLink.ev.some(t => t === 'OA'),
+    JSON.stringify(ideaLink).slice(0, 300));
   const next = `(() => { const b = document.querySelector('.pager-btn.next'); if (!b || b.disabled) return false; b.click(); return true; })()`;
   const prevBtn = `(() => { const b = document.querySelector('.pager-btn.prev'); if (!b || b.disabled) return false; b.click(); return true; })()`;
   const lastDot = `(() => { const d = [...document.querySelectorAll('.pager-dot')]; d[d.length - 1]?.click(); return d.length; })()`;
@@ -258,6 +271,8 @@ try {
   ok('提前留空：5 个步骤位置一开始就都在（4 个待推导占位 ≥ 130px），不会一块一块往下冒', slots.total === 5 && slots.cur === 1 && slots.pending === 4 && slots.minPendingH >= 130, JSON.stringify({ total: slots.total, cur: slots.cur, pending: slots.pending, h: slots.minPendingH }));
   ok('本步推导分片渐显（.rv 使用 stepReveal，单片 0.18s，不等太久）', slots.rv >= 2 && slots.anim === 'stepReveal' && parseFloat(slots.dur) <= 0.25, JSON.stringify({ rv: slots.rv, anim: slots.anim, dur: slots.dur }));
   ok('∵ 里的原题条件高亮（直接抄原题，不写 C1/C2）', slots.condOn.includes('∠AOB = 90°') && slots.condOn.includes('OC 在 ∠AOB 的内部'), JSON.stringify(slots.condOn));
+  const figS1 = await ev(`(() => ({ activeRays: [...document.querySelectorAll('.fig-ray.is-active')].map(e => e.getAttribute('data-id')), dimRays: document.querySelectorAll('.fig-ray.is-dim').length, dimArcs: document.querySelectorAll('.angle-arc.is-dim').length, activeMarks: document.querySelectorAll('.fig-mark.is-active').length, dimPoints: document.querySelectorAll('.fig-point.is-dim').length }))()`);
+  ok('第 1 步图纸亮/暗两态：关联的射线 OA/OB/OC 与直角记号高亮，其余射线与角弧（∠AOC、∠BOC）变暗', figS1.activeRays.includes('ray_OA') && figS1.activeRays.includes('ray_OB') && figS1.activeRays.includes('ray_OC') && figS1.dimRays >= 2 && figS1.dimArcs >= 2 && figS1.activeMarks >= 1 && figS1.dimPoints >= 1, JSON.stringify(figS1).slice(0, 260));
   // 键盘 → 下一步 / ← 上一步；底部圆点：看过实心、没看过空心
   const dotsNow = () => ev(`(() => ({ total: document.querySelectorAll('.pager-dot').length, solid: document.querySelectorAll('.pager-dot.solid').length, hollow: document.querySelectorAll('.pager-dot.hollow').length }))()`);
   const d0 = await dotsNow();
@@ -265,6 +280,8 @@ try {
   await pressKey('ArrowRight', 'ArrowRight', 39); await sleep(350);
   const afterRight = await ev(`(() => { const cur = document.querySelector('.step-stage.current'); return { sid: cur?.getAttribute('data-sid') || '', num: cur?.querySelector('.step-num')?.textContent || '', done: document.querySelectorAll('.step-stage.done').length, pending: document.querySelectorAll('.step-stage.pending').length, solid: document.querySelectorAll('.pager-dot.solid').length, hollow: document.querySelectorAll('.pager-dot.hollow').length }; })()`);
   ok('键盘 → 进入下一步（第 2 步高亮，第 1 步保留，后面 3 个空位，圆点 2 实 3 空）', afterRight.sid === 'S2' && afterRight.num === '2' && afterRight.done === 1 && afterRight.pending === 3 && afterRight.solid === 2 && afterRight.hollow === 3, JSON.stringify(afterRight));
+  const figS2 = await ev(`(() => ({ activeArcs: [...document.querySelectorAll('.angle-arc.is-active')].map(e => (e.parentElement?.getAttribute('data-angle')) || ''), dimArcs: document.querySelectorAll('.angle-arc.is-dim').length, activeRays: [...document.querySelectorAll('.fig-ray.is-active')].map(e => e.getAttribute('data-id')) }))()`);
+  ok('第 2 步图纸亮/暗两态：本步关联的 ∠AOC 角弧高亮（含同色光晕/加粗）及其边 OA、OC 高亮，∠BOC 变暗', figS2.activeArcs.length >= 1 && figS2.activeArcs.some(k => k.includes('A') && k.includes('C')) && figS2.dimArcs >= 1 && figS2.activeRays.includes('ray_OA') && figS2.activeRays.includes('ray_OC'), JSON.stringify(figS2).slice(0, 240));
   await pressKey('ArrowLeft', 'ArrowLeft', 37); await sleep(350);
   const afterLeft = await ev(`(() => { const cur = document.querySelector('.step-stage.current'); return { sid: cur?.getAttribute('data-sid') || '', done: document.querySelectorAll('.step-stage.done').length, pending: document.querySelectorAll('.step-stage.pending').length, solid: document.querySelectorAll('.pager-dot.solid').length, hollow: document.querySelectorAll('.pager-dot.hollow').length }; })()`);
   ok('键盘 ← 退回上一步（回到第 1 步，圆点回到 1 实 4 空）', afterLeft.sid === 'S1' && afterLeft.done === 0 && afterLeft.pending === 4 && afterLeft.solid === 1 && afterLeft.hollow === 4, JSON.stringify(afterLeft));
