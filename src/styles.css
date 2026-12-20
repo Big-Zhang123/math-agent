@@ -842,6 +842,11 @@ html[data-device="tablet"] .folder-grid { grid-template-columns: repeat(4, 1fr);
 /* 键盘操作提示只在电脑上显示按键；手机/平板以触摸为主 */
 html[data-device="desktop"] .key-hint { color: #adadaf; }
 
+/* 界面大小切换：窄屏/手机上自动 2×2 换行，不会挤出设置面板 */
+.seg-ui { display: flex; flex-wrap: wrap; width: 100%; max-width: 380px; }
+.seg-ui .seg-btn { flex: 1 1 78px; min-height: 36px; padding: 0 8px; white-space: nowrap; }
+html[data-device="phone"] .seg-ui .seg-btn { min-height: 44px; }
+
 @media print {
   .topbar, .controls, .progress-row, .tabs, .row-between, .export-only, .fine, .pager, .paper-actions, .key-hint, .fig-tools, .sol-switch, .side-arrows { display: none !important; }
   body, .app { background: #fff !important; }

@@ -12,7 +12,7 @@ const SS_KEYS = 'mathagent.sessionkeys.v1';
 
 export const DEFAULT_CFG: AppConfig = {
   onboarded: false, mode: 'byok', providerId: 'seed', apiKey: '', baseUrl: '',
-  visionModel: '', reasoningModel: '', sessionOnly: false, engineering: false,
+  visionModel: '', reasoningModel: '', sessionOnly: false, engineering: false, uiScale: 1,
   freePool: FREE_QUOTA.pool, keys: {}, baseUrls: {}, models: {},
 };
 

@@ -133,6 +133,12 @@ function refDisplay(ref: string, condMap: Record<string, Condition>): string {
 export function App() {
   const device = useDeviceKind();
   const [cfg, setCfg] = useState<AppConfig>(() => loadCfg());
+  const uiScale = Math.min(1.25, Math.max(0.85, Number(cfg.uiScale) || 1));
+  // 界面大小：整体缩放（CSS zoom），设置后立即生效并保存在本机配置
+  useEffect(() => {
+    document.documentElement.style.zoom = uiScale === 1 ? '' : String(uiScale);
+    document.documentElement.dataset.uiScale = String(uiScale);
+  }, [uiScale]);
   const [progress, setProgress] = useState<ProgressCfg>(() => loadProgress());
   const [usage, setUsage] = useState<UsageCfg>(() => loadUsage());
   const [history, setHistory] = useState<HistoryItem[]>(() => loadHistory());
@@ -1407,6 +1413,7 @@ function Settings({ cfg, onSave, progress, onProgress, usage, onUsage, today, en
 }) {
   const [sel, setSel] = useState(cfg.providerId);
   const provider = PROVIDERS.find(p => p.id === sel) ?? PROVIDERS[0];
+  const uiScale = Math.min(1.25, Math.max(0.85, Number(cfg.uiScale) || 1));
   const [key, setKey] = useState(cfg.mode === 'byok' ? cfg.apiKey : (cfg.keys?.[sel] ?? ''));
   const [baseUrl, setBaseUrl] = useState(cfg.mode === 'byok' ? cfg.baseUrl : (cfg.baseUrls?.[sel] ?? ''));
   const [vision, setVision] = useState(cfg.mode === 'byok' ? cfg.visionModel : (cfg.models?.[sel]?.vision ?? ''));
@@ -1448,6 +1455,16 @@ function Settings({ cfg, onSave, progress, onProgress, usage, onUsage, today, en
     <div class="sheet-backdrop" onClick={onClose}>
       <aside class="sheet settings" onClick={e => e.stopPropagation()}>
         <div class="sheet-head"><h3>设置</h3><button class="text-btn" onClick={onClose}>关闭</button></div>
+
+        <section class="set-sec">
+          <h4>界面大小</h4>
+          <div class="seg seg-ui" role="group" aria-label="界面大小">
+            {[{ v: 0.9, label: '小 90%' }, { v: 1, label: '标准 100%' }, { v: 1.1, label: '大 110%' }, { v: 1.2, label: '特大 120%' }].map(o => (
+              <button key={o.v} data-ui-scale={o.v} class={`seg-btn ${Math.abs(uiScale - o.v) < 0.001 ? 'on' : ''}`} onClick={() => onSave({ uiScale: o.v })}>{o.label}</button>
+            ))}
+          </div>
+          <p class="fine">当前 {Math.round(uiScale * 100)}%。题目、图、推导和按钮会一起按比例放大/缩小；立即生效并记在这台设备上。手机觉得字小可选「大」，觉得挤可选「标准 / 小」。</p>
+        </section>
 
         <section class="set-sec">
           <h4>运行模式</h4>

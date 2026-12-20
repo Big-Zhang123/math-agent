@@ -329,7 +329,18 @@ try {
   // 4) 设置：模拟日期改变已学范围
   await ev(`document.querySelector('button[title="设置"]')?.click(); true`); await sleep(500);
   const setTxt = await ev(`document.querySelector('.settings')?.innerText.slice(0, 1500) || ''`);
-  ok('设置面板打开（运行模式 / 厂商 / 工程数据 / 日期 / 用量）', setTxt.includes('运行模式') && setTxt.includes('工程数据（默认隐藏）') && setTxt.includes('学习进度与日期') && setTxt.includes('本机用量'));
+  ok('设置面板打开（界面大小 / 运行模式 / 厂商 / 工程数据 / 日期 / 用量）', setTxt.includes('界面大小') && setTxt.includes('运行模式') && setTxt.includes('工程数据（默认隐藏）') && setTxt.includes('学习进度与日期') && setTxt.includes('本机用量'));
+  // 界面大小调整：120% / 90% 立即缩放并写入本机配置，最后恢复标准 100%
+  const uiBtns = await ev(`document.querySelectorAll('.settings button[data-ui-scale]').length`);
+  await ev(`document.querySelector('.settings button[data-ui-scale="1.2"]')?.click(); true`); await sleep(300);
+  const zoom12 = await ev(`({ zoom: getComputedStyle(document.documentElement).zoom, cfg: JSON.parse(localStorage.getItem('mathagent.cfg.v1') || '{}').uiScale, sw: document.documentElement.scrollWidth, iw: innerWidth, cur: document.querySelector('.settings .set-sec .fine')?.innerText || '' })`);
+  ok('界面大小 120%：整个界面按比例放大（CSS zoom=1.2）并写入本机配置，无横向溢出', uiBtns === 4 && zoom12.zoom === '1.2' && zoom12.cfg === 1.2 && zoom12.sw <= zoom12.iw && zoom12.cur.includes('120%'), JSON.stringify(zoom12));
+  await ev(`document.querySelector('.settings button[data-ui-scale="0.9"]')?.click(); true`); await sleep(300);
+  const zoom09 = await ev(`({ zoom: getComputedStyle(document.documentElement).zoom, cfg: JSON.parse(localStorage.getItem('mathagent.cfg.v1') || '{}').uiScale })`);
+  ok('界面大小 90%：缩小生效并写入本机配置', zoom09.zoom === '0.9' && zoom09.cfg === 0.9, JSON.stringify(zoom09));
+  await ev(`document.querySelector('.settings button[data-ui-scale="1"]')?.click(); true`); await sleep(300);
+  const zoom1 = await ev(`({ zoom: getComputedStyle(document.documentElement).zoom, cfg: JSON.parse(localStorage.getItem('mathagent.cfg.v1') || '{}').uiScale })`);
+  ok('界面大小恢复标准 100%', zoom1.zoom === '1' && zoom1.cfg === 1, JSON.stringify(zoom1));
   const beforeCnt = await ev(`document.querySelector('.settings .muted.small')?.innerText || ''`);
   await ev(`(() => { const el = document.querySelector('.settings input[type=date]'); el.value = '2026-12-23'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   await sleep(500);

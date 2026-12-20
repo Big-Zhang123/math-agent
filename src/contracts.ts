@@ -161,6 +161,8 @@ export interface AppConfig {
   sessionOnly: boolean;
   /** 默认 false：解题页不显示任何工程数据/校验反馈；打开后显示每步 Markdown 原文、@check、知识点等 */
   engineering?: boolean;
+  /** 界面显示比例：0.9 小 / 1 标准 / 1.1 大 / 1.2 特大（默认 1） */
+  uiScale?: number;
   freePool: string[];
   lastGoodProvider?: string;
   triedProviders?: Record<string, { reason: string; at: number }>;
