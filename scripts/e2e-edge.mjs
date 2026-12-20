@@ -109,7 +109,7 @@ try {
   await navigate(fileUrl('dist/index.html'));
 
   // 1) 首次向导：免费额度厂商首卡 → 零填写进首页 → 写本机配置 → 刷新保持
-  ok('应用加载（file:// 打开）', await waitFor(`document.title.includes('数学解题') && document.body.innerText.includes('把数学题拍清楚')`));
+  ok('应用加载（file:// 打开）', await waitFor(`document.title.includes('数学解题') && document.body.innerText.includes('免费额度厂商')`));
   const env = await ev(`({ origin: location.origin, secure: isSecureContext, hasGUM: !!navigator.mediaDevices?.getUserMedia, hasDirPicker: 'showDirectoryPicker' in window })`);
   console.log('  env:', JSON.stringify(env));
   ok('未配置时弹出首次向导（免费额度厂商首卡）', await ev(`document.body.innerText.includes('免费额度厂商')`));
@@ -132,8 +132,8 @@ try {
   };
   // 手机竖屏 390×844
   await setDevice(390, 844, true, true);
-  const phoneHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; const r = cards[0]?.getBoundingClientRect(); return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, cardH: r?.height || 0, drop: document.querySelector('.drop-hint')?.innerText || '', sw: document.documentElement.scrollWidth, iw: innerWidth }; })()`);
-  ok('手机 390×844：归类 phone；首页 3 个入口（无文件夹）、2 列大卡片、提示按手机改写、无横向溢出', phoneHome.device === 'phone' && phoneHome.n === 3 && phoneHome.gridCols === 2 && phoneHome.cardH >= 100 && phoneHome.drop.includes('从相册') && phoneHome.sw === phoneHome.iw, JSON.stringify(phoneHome).slice(0, 220));
+  const phoneHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; const r = cards[0]?.getBoundingClientRect(); return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, cardH: r?.height || 0, firstSmall: cards[0]?.querySelector('small')?.innerText || '', dropCount: document.querySelectorAll('.drop-hint').length, sw: document.documentElement.scrollWidth, iw: innerWidth }; })()`);
+  ok('手机 390×844：归类 phone；首页 3 个入口（无文件夹）、2 列大卡片、每卡有 ≤27 字说明、无拖拽提示、无横向溢出', phoneHome.device === 'phone' && phoneHome.n === 3 && phoneHome.gridCols === 2 && phoneHome.cardH >= 100 && phoneHome.firstSmall.includes('打开相机') && phoneHome.dropCount === 0 && phoneHome.sw === phoneHome.iw, JSON.stringify(phoneHome).slice(0, 220));
   await ev(clickText('看示例题')); await sleep(650);
   for (let i = 0; i < 3; i++) { await pressKey('ArrowRight', 'ArrowRight', 39); await sleep(320); }
   const phoneSolve = await ev(`(() => { const pb = [...document.querySelectorAll('.pager-btn')]; const r = pb[0]?.getBoundingClientRect(); const vis = (e) => e && e.offsetParent !== null; return { dev: document.documentElement.dataset.device, btnW: r?.width || 0, btnVisible: pb.length === 2 && pb.every(vis), side: [...document.querySelectorAll('.side-arrow')].filter(vis).length, hint: document.querySelector('.key-hint')?.innerText || '', sw: document.documentElement.scrollWidth, iw: innerWidth, cur: document.querySelector('.step-stage.current')?.getAttribute('data-sid') || '' }; })()`);
@@ -161,8 +161,8 @@ try {
 
   // 平板 820×1180（触屏）
   await setDevice(820, 1180, true, true);
-  const tabHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; const r = cards[0]?.getBoundingClientRect(); return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, cardH: r?.height || 0, drop: document.querySelector('.drop-hint')?.innerText || '' }; })()`);
-  ok('平板 820×1180：归类 tablet；首页 4 个入口（含文件夹）、4 列大卡片、提示可用拖拽/粘贴', tabHome.device === 'tablet' && tabHome.n === 4 && tabHome.gridCols === 4 && tabHome.cardH >= 100 && tabHome.drop.includes('拖进窗口'), JSON.stringify(tabHome).slice(0, 200));
+  const tabHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; const r = cards[0]?.getBoundingClientRect(); return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, cardH: r?.height || 0, firstSmall: cards[0]?.querySelector('small')?.innerText || '', drop: document.querySelector('.drop-hint')?.innerText || '' }; })()`);
+  ok('平板 820×1180：归类 tablet；首页 4 个入口（含文件夹）、4 列大卡片、每卡有说明、短拖拽提示', tabHome.device === 'tablet' && tabHome.n === 4 && tabHome.gridCols === 4 && tabHome.cardH >= 100 && tabHome.firstSmall.includes('打开相机') && tabHome.drop.includes('拖入图片') && tabHome.drop.length <= 27, JSON.stringify(tabHome).slice(0, 200));
   await ev(clickText('看示例题')); await sleep(650);
   for (let i = 0; i < 3; i++) { await pressKey('ArrowRight', 'ArrowRight', 39); await sleep(320); }
   const tabSolve = await ev(`(() => { const side = [...document.querySelectorAll('.side-arrow')]; const sr = side[0]?.getBoundingClientRect(); const pb = [...document.querySelectorAll('.pager-btn')]; const vis = (e) => e && e.offsetParent !== null; return { dev: document.documentElement.dataset.device, sideVisible: side.length === 2 && side.every(vis), sideW: sr?.width || 0, pagerBtnsVisible: pb.filter(vis).length, dots: document.querySelectorAll('.pager-dot').length, hint: document.querySelector('.key-hint')?.innerText || '', sw: document.documentElement.scrollWidth, iw: innerWidth, cur: document.querySelector('.step-stage.current')?.getAttribute('data-sid') || '' }; })()`);
@@ -180,8 +180,9 @@ try {
 
   // 电脑 1280×900
   await setDevice(1280, 900, false, false);
-  const deskHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, side: [...document.querySelectorAll('.side-arrow')].filter(e => e.offsetParent !== null).length, drop: document.querySelector('.drop-hint')?.innerText || '' }; })()`);
-  ok('电脑 1280×900：归类 desktop；首页四入口 4 列、无悬浮箭头、保留拖拽/Ctrl+V 提示', deskHome.device === 'desktop' && deskHome.n === 4 && deskHome.gridCols === 4 && deskHome.side === 0 && deskHome.drop.includes('Ctrl+V'), JSON.stringify(deskHome).slice(0, 160));
+  const deskHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; const smalls = [...document.querySelectorAll('.home .capture-card small')].map(e => e.innerText); const drop = document.querySelector('.drop-hint')?.innerText || ''; return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, side: [...document.querySelectorAll('.side-arrow')].filter(e => e.offsetParent !== null).length, drop, smalls, maxSmall: Math.max(...smalls.map(s => s.length)), extras: document.querySelectorAll('.home .hero, .home .pill-row, .home .notes, .home .demo-card b, .home .demo-card p').length }; })()`);
+  ok('电脑 1280×900：归类 desktop；首页四入口 4 列、无悬浮箭头、保留拖拽/Ctrl+V 提示', deskHome.device === 'desktop' && deskHome.n === 4 && deskHome.gridCols === 4 && deskHome.side === 0 && deskHome.drop.includes('Ctrl+V') && deskHome.drop.length <= 27, JSON.stringify(deskHome).slice(0, 200));
+  ok('初始页极简：无标题/状态胶囊/说明段落，只有交互入口；每条交互说明 ≤27 字', deskHome.extras === 0 && deskHome.smalls.length === 4 && deskHome.maxSmall <= 27 && deskHome.drop.length <= 27, JSON.stringify({ extras: deskHome.extras, maxSmall: deskHome.maxSmall, dropLen: deskHome.drop.length }));
 
   // 1b) 动态演示：## 运动 公式驱动动画（t 滑块 / 播放 / 暂停）
   await ev(clickText('看动态演示'));

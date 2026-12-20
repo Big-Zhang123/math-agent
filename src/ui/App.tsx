@@ -414,7 +414,7 @@ export function App() {
           <span class="brand-mark" aria-hidden="true">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5V6a2 2 0 0 1 2-2h13v16H6.5A2.5 2.5 0 0 0 4 22" /><path d="M8 7h7M8 11h5" /></svg>
           </span>
-          <span class="brand-text"><b>数学解题 Agent</b><small>{grade.label} · 人教版 2024</small></span>
+          <span class="brand-text"><b>数学解题 Agent</b></span>
         </button>
         <div class="top-actions">
           <button class="chip-btn" onClick={() => setHistoryOpen(v => !v)} title="本机历史">
@@ -469,25 +469,9 @@ export function App() {
 
         {view === 'home' && (
           <section class={`home device-${device}`}>
-            <div class="hero">
-              <h1>把数学题拍清楚，<br />我一步一步讲。</h1>
-              <p class="sub">只讲数学题 · 只用你已学过的知识 · 图上同步标出来</p>
-              <div class="pill-row">
-                {cfg.mode === 'freeQuota'
-                  ? <span class="status-pill"><i class="dot amber" />免费额度 · 随缘</span>
-                  : configured
-                    ? <span class="status-pill"><i class="dot ok" />{providerOf(cfg.providerId).displayName}{activeProvider ? ` · 本次用 ${providerOf(activeProvider).displayName}` : ''}</span>
-                    : <span class="status-pill"><i class="dot" />还没配置 AI Key</span>}
-                <span class="status-pill ghost">已学至 {grade.label}</span>
-              </div>
-            </div>
-
             {!configured && (
               <div class="nudge card">
-                <div>
-                  <b>第一次用？</b>
-                  <p>点「免费额度厂商」可以什么都不填直接试；也可以选一家厂商，按引导领官方免费额度再粘贴自己的 Key。Key 只存在你这台设备里。</p>
-                </div>
+                <p>点这里选厂商并填自己的 Key</p>
                 <button class="btn primary sm" onClick={() => { setShowOnboard(true); }}>去选厂商</button>
               </div>
             )}
@@ -499,31 +483,25 @@ export function App() {
               </button>
               <button class="capture-card" onClick={() => fileRef.current?.click()}>
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-4.5-4.5L7 20" /></svg>
-                <span><b>{device === 'phone' ? '从相册选图' : '从相册 / 选择图片'}</b><small>已有照片或截图</small></span>
+                <span><b>{device === 'phone' ? '从相册选图' : '从相册 / 选择图片'}</b><small>从相册里选一张题图</small></span>
               </button>
               {device !== 'phone' && (
                 <button class="capture-card" onClick={() => dirRef.current?.click()}>
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-                  <span><b>选择文件夹</b><small>{device === 'tablet' ? '从文件夹里选题目照片' : '浏览电脑里的题目文件夹'}</small></span>
+                  <span><b>选择文件夹</b><small>从文件夹里找题目照片</small></span>
                 </button>
               )}
               <button class="capture-card" onClick={() => setManualOpen(v => !v)}>
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M9 19h6M12 5v14" /></svg>
-                <span><b>手动输入题目</b><small>打字输入，不含图形</small></span>
+                <span><b>手动输入题目</b><small>直接打字输入题目</small></span>
               </button>
             </div>
-            <p class="drop-hint">
-              {device === 'phone'
-                ? '也可以从相册选图；题目文字可以直接打字输入。'
-                : device === 'tablet'
-                  ? '也可以把图片或文件夹拖进窗口，或粘贴截图（Ctrl+V）。'
-                  : '也可以把图片、文件夹直接拖进窗口，或按 Ctrl+V 粘贴截图。'}
-            </p>
+            {device !== 'phone' && <p class="drop-hint">也可拖入图片，或按 Ctrl+V 粘贴</p>}
 
             {manualOpen && (
               <div class="card manual-card">
                 <label class="lbl">题目文字</label>
-                <textarea class="input" rows={4} placeholder="例如：解方程 2x + 1 = 7" value={manualText} onInput={e => setManualText((e.target as HTMLTextAreaElement).value)} />
+                <textarea class="input" rows={4} placeholder="输入题目文字，例如 2x + 1 = 7" value={manualText} onInput={e => setManualText((e.target as HTMLTextAreaElement).value)} />
                 <div class="row-end">
                   <button class="btn primary sm" disabled={!manualText.trim()} onClick={() => {
                     const stem = manualText.trim();
@@ -535,10 +513,6 @@ export function App() {
             )}
 
             <div class="card demo-card">
-              <div>
-                <b>没有题目照片？先看一个示例</b>
-                <p>用内置脚本演示分步高亮、思路动画和图上标注（不调用 AI、不消耗额度）。</p>
-              </div>
               <div class="row-gap">
                 <button class="btn sm" onClick={onDemo}>看示例题</button>
                 <button class="btn ghost sm" onClick={onDemoMotion}>看动态演示</button>
@@ -548,12 +522,6 @@ export function App() {
                   setView('reject');
                 }}>看非数学题拦截</button>
               </div>
-            </div>
-
-            <div class="notes">
-              <span>只会讲数学题；语文 / 英语 / 物理等会被拦下</span>
-              <span>照片和 Key 只发给你选的 AI 厂商，这个 HTML 没有服务器</span>
-              <span>看着糊会提醒你重拍；图上乱画的笔迹会被过滤，再干净重画</span>
             </div>
 
             <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => { void onFilesPicked((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = ''; }} />

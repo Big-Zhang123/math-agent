@@ -691,13 +691,13 @@ textarea.input { resize: vertical; min-height: 76px; }
 .home .hero { padding: 18px 0 8px; }
 .home .hero h1 { font-size: clamp(26px, 3.4vw, 34px); font-weight: 700; letter-spacing: -0.02em; }
 .home .hero .sub { font-size: 14.5px; margin-top: 10px; }
-.home .capture-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.home .capture-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .home .capture-card { flex-direction: row; align-items: center; gap: 10px; min-height: 0; padding: 14px 10px; border: 0; border-right: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; transform: none !important; }
 .home .capture-card:last-child { border-right: 0; }
 .home .capture-card:hover { background: var(--panel); }
 .home .capture-card svg { width: 20px; height: 20px; flex-shrink: 0; }
 .home .capture-card b { font-size: 14px; font-weight: 620; }
-.home .capture-card small { display: none; }
+.home .capture-card small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
 .home .drop-hint { margin-top: 10px; font-size: 12px; }
 .home .demo-card { margin-top: 14px; padding: 12px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .home .demo-card p { margin-top: 2px; }
