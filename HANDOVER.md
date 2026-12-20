@@ -1,7 +1,7 @@
 # 数学解题 Agent · 交接文档（HANDOVER）
 
 > 交接日期：2026-12-20 ｜ 对应方案：`01-开发方案与可行性评估.md`（v2.3，§15 为本次交接的工程进度）
-> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 92/92、真实 Edge `file://` E2E 56/56）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
+> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 92/92、真实 Edge `file://` E2E 65/65）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
 
 ---
 
@@ -11,16 +11,16 @@
 |---|---|
 | 直接体验成品 | 双击 `math-agent.html`（用 Edge / Chrome）→ 首次向导点「免费额度厂商」零填写进首页 → 点「看示例题」（静态题）或「看动态演示」（动角题，可拖 t / 播放动画），都不耗任何 AI 额度 |
 | 改代码后重新出包 | `npm install` → `npm run typecheck` → `npm test` → `npm run build` → `npm run pack` → `npm run e2e` |
-| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 225 kB，单文件、无 Key、无运行时 CDN） |
+| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 237 kB，单文件、无 Key、无运行时 CDN） |
 | 接真实模型 | 打开 `math-agent.html` → 设置（或首次向导）→ 选厂商 → 粘贴**你自己的** Key → 点「拉取模型列表」看三组模型分类并自动预选 → 「测试连接」→ 开始用 |
 | 看工程细节 | 设置 → 「工程数据（默认隐藏）」打开，解题页才显示每步 Markdown 原文、`@check` 结果、知识点与日期；默认界面完全干净 |
 
 **关键数字（2026-12-20 最后一次构建）**
 
-- `math-agent.html`：230,404 字节；`dist/index.html`：230.40 kB（gzip 79.33 kB），两者哈希一致。
+- `math-agent.html`：242,969 字节；`dist/index.html`：242.97 kB（gzip 81.55 kB），两者哈希一致。
 - `npm run typecheck`：通过。
 - `npm test`：**92 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
-- `npm run e2e`（真实 Edge headless + CDP，`file://`）：**56 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
+- `npm run e2e`（真实 Edge headless + CDP，`file://`）：**65 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
 - 产物正则扫描 `sk-…` / `AIza…`：0 命中；仓库与 HTML 中没有任何 API Key。
 
 ---
@@ -40,7 +40,7 @@
 ├─ index.html / vite.config.ts / tsconfig.json
 ├─ scripts/
 │  ├─ selftest.ts                   # Node 本地自测（92 项；esbuild 打包后跑）
-│  ├─ e2e-edge.mjs                  # 真实 Edge headless + CDP 端到端冒烟（56 项，自行启动/关闭浏览器）
+│  ├─ e2e-edge.mjs                  # 真实 Edge headless + CDP 端到端冒烟（65 项，自行启动/关闭浏览器）
 │  ├─ e2e-seed.ts                   # E2E 用的历史记录种子生成
 │  └─ pack.mjs                      # dist/index.html → math-agent.html
 └─ src/
@@ -148,6 +148,17 @@
 - 导出长图（`exportLongImage.ts`）：纯 Canvas 2D + 冻结终态 SVG，无第三方库；默认只含题目、图、步骤、答、简洁页脚，**不含**复算、图上新增 ops、日期、已学范围；仅工程模式打开时附带 `@check` 与工程标记。文件名 `数学解题-YYYY-MM-DD-解法人名.png`。另有 `@media print` 样式（隐藏翻页条、操作链接等）。
 - 历史：本机最近 50 条，抽屉可恢复、可清空。
 
+### 3.5.1 三大类设备适配（`useDeviceKind` + `html[data-device]` CSS）
+
+- **识别规则**（`App.tsx` 的 `detectDevice` / `useDeviceKind`，监听 resize / orientationchange / `(pointer: coarse)`，实时写 `document.documentElement.dataset.device` 与 `body.dataset.device`）：
+  - 触屏（`pointer: coarse` 或 `hover: none`）：短边 < 600 → **phone**（含 iPhone/Android 横竖屏）；否则 → **tablet**（iPad / Android 平板，含横屏 1180×820）。
+  - 非触屏：宽 ≤ 600 → phone；宽 ≤ 1024 → tablet；否则 → **desktop**（1280×900 等）。
+- **手机（phone）**：首页只渲染 3 个入口（拍照讲题 / 从相册选图 / 手动输入，**不显示文件夹**），2 列大卡片（≥112px 高、图标上文字下、显示说明），手动输入跨两列；提示文案改为「也可以从相册选图；题目文字可以直接打字输入」；解题页底部箭头 52px、圆点 18px，`.pager` 计入 `env(safe-area-inset-bottom)`；**纸面左右滑动翻页**（`SolveView` `onTouchStart/onTouchEnd`：单指、起点离屏幕左右边缘 >28px 避开系统返回手势、水平位移 >56px 且 |dx|>1.5|dy|、忽略从 `input/textarea/select/button/a/.pager/.motion-bar` 开始的触摸）；设置/历史全屏抽屉、KeySheet 贴底弹出（圆角顶部 18px、max-height 92dvh）；顶栏与页面适配刘海/底部安全区；输入框统一 16px 防 iOS 聚焦缩放；触控目标 ≥44px。
+- **平板（tablet）**：首页 4 个入口卡片（图标在上、标题+说明，≥108px 高，含文件夹）；解题页 `.solve` 宽度 `calc(100% - 124px)`（≤860px）给两侧让位；**两侧悬浮 58px 圆形箭头 `.side-arrows`（fixed，竖屏/横屏都在左右拇指位置）+ 底部只留圆点**（隐藏 `.pager-btn`），同样支持左右滑动；题干 20px、推导 18px、图高 `min(460px, 56vh)`；设置/历史侧边抽屉 540px、KeySheet 640px；首屏 3 列厂商卡片；输入框 16px；触控目标 ≥44px。
+- **电脑（desktop）**：沿用 780px 纸面、四入口并排、拖拽/`Ctrl+V` 提示、底部左右按钮+圆点、键盘 ←/→；`side-arrows` 不渲染/不显示。
+- 提示文案随设备变化：desktop「← / → 翻页」、tablet「左右滑动，或点两侧的箭头翻页」、phone「左右滑动，或点底部箭头翻页」。
+- 兼容旧 `@media (max-width: 640px)` 规则，但三端主样式都由 `html[data-device="…"]` 驱动，因此手机横屏（宽度 >640）也能命中手机布局。
+
 ### 3.6 数据与 localStorage
 
 | Key | 内容 |
@@ -167,7 +178,8 @@
 ### 4.1 已验证（离线可复现）
 
 - **自测 92 项**：知识日期/学制、示例脚本解析与校验、每步 Markdown 原文保留、表达式求值、校验器负例全部错误码、闸门逻辑、65 条闸门测试集、OCR→Problem、模型分类/推荐（含 `deepseek-v3` 纯文字、`qwen-vl-ocr` 识图、`gpt-4o-realtime-preview` 不支持、空列表等）；**`[8]` 几何精度与动态公式**：示例图 OM/ON 严格平分（误差 <1e-3°）、角平分线方向=单位方向之和且不受边长影响、中点/两直线交点解析精确、射线裁剪到边界、公式求值（角度制三角/优先级/幂右结合/未知量报错）、动态示例解析/校验、`t=8` 时 C=(581.03,287.88)、线段 OC 端点同步、∠AOC=48.0°、`t=5/12` 得 30°/72°、轨迹采样 25 点、未知变量 `E_MOTION_BAD`、数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`、缺 `@time` 报错。
-- **真实 Edge E2E 56 项**（`scripts/e2e-edge.mjs`，headless + CDP，`file://` 打开 `dist/index.html`，使用临时 profile）：
+- **真实 Edge E2E 65 项**（`scripts/e2e-edge.mjs`，headless + CDP，`file://` 打开 `dist/index.html`，使用临时 profile）：
+  - **三大类设备适配**：手机 390×844（`data-device=phone`；首页 3 入口、2 列大卡片；解题页 52px 底部箭头、无两侧箭头、滑动提示；派发 TouchEvent 验证左滑 S1→S2、右滑 S2→S1；设置抽屉满宽 390 且输入框 16px）；平板 820×1180（`tablet`；首页 4 入口 4 列；两侧 58px 悬浮箭头可见、底部 `.pager-btn` 隐藏、5 个圆点；点两侧箭头 S1→S2→S1；设置抽屉 540px）；电脑 1280×900（`desktop`；4 入口 4 列、无悬浮箭头、保留 Ctrl+V 提示）；
   - 首次向导厂商卡片只写名称（无“实测/直连/跨域/本机”等字样）→ 免费额度零填写进首页 → 配置写入 → 刷新持久化；
   - **动态演示**：`看动态演示` → 出现 `.motion-bar` 与时间条；`t=0` 时动点 C、线段 OC、`∠AOC = 0.0°`；把滑块设为 t=8 后 C 坐标 `(581.03, 287.88)`、`∠AOC = 48.0°`、线段 OC 端点与 C 同步；点「动态演示」后 t 连续递增、暂停后停住；返回首页；
   - 示例：`@ghost` 只有方向无真实数字；默认界面无任何工程数据/校验反馈；5 个步骤空位预占位；分片渐显动画（`stepReveal` 0.18s）；`∵` 原题条件高亮；圆点 1 实 4 空 → 键盘 →/← → 按钮翻页 → 点最后圆点直达末步；证据引用高亮与「本步依据」；图框 430、viewBox 收紧；∠MON 弧/角名/45°/脉冲同为绿色且各角颜色互异；左右翻页按钮 + 末步禁用；切换解法二（`.sol-btn`）与解法二配色/命名；导出 PNG；
@@ -262,5 +274,6 @@
 7. **整页按手绘草稿重做**：一页纸、无卡片框、黄底高亮与彩色线、左右圆形翻页按钮、底部圆点进度（实心=看过/空心=没看过）；移除自动播放/倍速/滑块/大按钮；首页同步收简。
 8. **工程数据和工程反馈默认隐藏**，设置新增「工程数据」开关（每步 Markdown 原文 + `@check` 明细 + 校验/知识点/日期）；导出长图默认同步去工程内容；`Step.raw`。
 9. **渲染几何精度 + 动态公式动画**：`geometry.ts`（解析裁剪、角平分线单位向量和、交点/中点）与示例坐标精确标定；`## 运动`（`@time/@param/@move point|segment|angle`）公式引擎 `motion.ts`、校验器运动检查、`Figure` 动态层与实时角度标签、`SolveView` 时间条（动态演示/滑块/t）、首页「看动态演示」、prompts 增补动态题与比例要求；自测 92、E2E 56。
+10. **三大类设备适配**：`useDeviceKind`（phone / tablet / desktop，实时写 `data-device`）；手机 3 入口大卡片、底部 52px 箭头+滑动翻页、全屏抽屉与底部 KeySheet、安全区；平板两侧悬浮 58px 箭头、底部圆点、540px 侧边抽屉、4 入口大卡片；电脑保留键盘与拖拽；自测 92、E2E 65。
 
 — 完 —

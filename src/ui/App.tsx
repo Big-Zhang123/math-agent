@@ -19,6 +19,43 @@ import { exportLongImage } from './exportLongImage';
 
 type View = 'home' | 'preview' | 'working' | 'retake' | 'reject' | 'confirm' | 'solving' | 'result';
 
+export type DeviceKind = 'phone' | 'tablet' | 'desktop';
+
+/** 三大类设备：手机（含横屏/iPhone/Android）、平板（iPad/Android 平板/触屏中尺寸）、电脑。 */
+function detectDevice(): DeviceKind {
+  const w = window.innerWidth || 1024;
+  const h = window.innerHeight || 768;
+  const shortSide = Math.min(w, h);
+  const coarse = typeof window.matchMedia === 'function'
+    && (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(hover: none)').matches);
+  if (coarse) return shortSide < 600 ? 'phone' : 'tablet';
+  if (w <= 600) return 'phone';
+  if (w <= 1024) return 'tablet';
+  return 'desktop';
+}
+
+function useDeviceKind(): DeviceKind {
+  const [kind, setKind] = useState<DeviceKind>(() => (typeof window === 'undefined' ? 'desktop' : detectDevice()));
+  useEffect(() => {
+    const update = () => setKind(detectDevice());
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    const mq = window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+    mq?.addEventListener?.('change', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+      mq?.removeEventListener?.('change', update);
+    };
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.device = kind;
+    document.body.dataset.device = kind;
+  }, [kind]);
+  return kind;
+}
+
 interface LoadedItem { id: string; file: File; name: string; dataUrl: string; quality?: LocalQuality; }
 
 const SYS_LABEL: Record<SystemKind, string> = { angle: '角度系统', segment: '线段系统', number: '数理系统' };
@@ -94,6 +131,7 @@ function refDisplay(ref: string, condMap: Record<string, Condition>): string {
 }
 
 export function App() {
+  const device = useDeviceKind();
   const [cfg, setCfg] = useState<AppConfig>(() => loadCfg());
   const [progress, setProgress] = useState<ProgressCfg>(() => loadProgress());
   const [usage, setUsage] = useState<UsageCfg>(() => loadUsage());
@@ -424,7 +462,7 @@ export function App() {
         )}
 
         {view === 'home' && (
-          <section class="home">
+          <section class={`home device-${device}`}>
             <div class="hero">
               <h1>把数学题拍清楚，<br />我一步一步讲。</h1>
               <p class="sub">只讲数学题 · 只用你已学过的知识 · 图上同步标出来</p>
@@ -455,18 +493,26 @@ export function App() {
               </button>
               <button class="capture-card" onClick={() => fileRef.current?.click()}>
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m21 15-4.5-4.5L7 20" /></svg>
-                <span><b>从相册 / 选择图片</b><small>已有照片或截图</small></span>
+                <span><b>{device === 'phone' ? '从相册选图' : '从相册 / 选择图片'}</b><small>已有照片或截图</small></span>
               </button>
-              <button class="capture-card" onClick={() => dirRef.current?.click()}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-                <span><b>选择文件夹</b><small>浏览电脑里的题目文件夹</small></span>
-              </button>
+              {device !== 'phone' && (
+                <button class="capture-card" onClick={() => dirRef.current?.click()}>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
+                  <span><b>选择文件夹</b><small>{device === 'tablet' ? '从文件夹里选题目照片' : '浏览电脑里的题目文件夹'}</small></span>
+                </button>
+              )}
               <button class="capture-card" onClick={() => setManualOpen(v => !v)}>
                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2M9 19h6M12 5v14" /></svg>
                 <span><b>手动输入题目</b><small>打字输入，不含图形</small></span>
               </button>
             </div>
-            <p class="drop-hint">也可以把图片、文件夹直接拖进窗口，或按 Ctrl+V 粘贴截图。</p>
+            <p class="drop-hint">
+              {device === 'phone'
+                ? '也可以从相册选图；题目文字可以直接打字输入。'
+                : device === 'tablet'
+                  ? '也可以把图片或文件夹拖进窗口，或粘贴截图（Ctrl+V）。'
+                  : '也可以把图片、文件夹直接拖进窗口，或按 Ctrl+V 粘贴截图。'}
+            </p>
 
             {manualOpen && (
               <div class="card manual-card">
@@ -666,7 +712,7 @@ export function App() {
         )}
 
         {view === 'result' && problem && solutions && solutions.length > 0 && (
-          <SolveView problem={problem} solutions={solutions} originalImage={loaded?.dataUrl ?? null} today={today} enrollYear={enrollYear} engineering={!!cfg.engineering} onHome={goHome} />
+          <SolveView problem={problem} solutions={solutions} originalImage={loaded?.dataUrl ?? null} today={today} enrollYear={enrollYear} engineering={!!cfg.engineering} device={device} onHome={goHome} />
         )}
       </main>
 
@@ -709,8 +755,8 @@ export function App() {
 }
 
 // ============================ 解题播放 ============================
-function SolveView({ problem, solutions, originalImage, today, enrollYear, engineering, onHome }: {
-  problem: Problem; solutions: SolvedScript[]; originalImage: string | null; today: string; enrollYear: number; engineering: boolean; onHome: () => void;
+function SolveView({ problem, solutions, originalImage, today, enrollYear, engineering, device, onHome }: {
+  problem: Problem; solutions: SolvedScript[]; originalImage: string | null; today: string; enrollYear: number; engineering: boolean; device: DeviceKind; onHome: () => void;
 }) {
   const [solIdx, setSolIdx] = useState(0);
   const sol = solutions[solIdx];
@@ -803,6 +849,28 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
   };
   const prevDisabled = stepIdx < 0 && ghostIdx <= 0;
   const nextDisabled = stepIdx >= maxStep;
+  // 手机 / 平板：在纸面上左右滑动翻页（不拦截滑块、按钮、输入框的触摸）
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (e: TouchEvent) => {
+    if (device === 'desktop') return;
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('input, textarea, select, button, a, .pager, .motion-bar')) { touchStart.current = null; return; }
+    if (e.touches.length !== 1) { touchStart.current = null; return; }
+    const sx = e.touches[0].clientX;
+    // 屏幕左右边缘留给系统/浏览器的返回手势，不从边缘开始翻页
+    if (sx < 28 || sx > window.innerWidth - 28) { touchStart.current = null; return; }
+    touchStart.current = { x: sx, y: e.touches[0].clientY };
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    const s = touchStart.current;
+    touchStart.current = null;
+    if (!s || device === 'desktop') return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx < 0) next(); else prev();
+  };
   // 键盘 ← / → 控制上一步 / 下一步（输入框里、或抽屉/设置/向导打开时不拦截）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -821,7 +889,7 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
   const currentGhost = stepIdx < 0 && ghosts.length ? ghosts[Math.min(ghostIdx, ghosts.length - 1)] : null;
 
   return (
-    <section class="solve">
+    <section class="solve" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <div class="card solve-sheet paper">
         <div class="paper-top">
           <span class="paper-subject">{SYS_LABEL[problem.system]}</span>
@@ -1005,9 +1073,17 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
             </div>
             <button class="pager-btn next" aria-label="下一步" title="下一步（→）" disabled={nextDisabled} onClick={next}>→</button>
           </div>
-          <p class="key-hint">← / → 翻页 · 自动讲解可能有误，以教材和老师为准</p>
+          <p class="key-hint">
+            {device === 'desktop' ? '← / → 翻页' : device === 'tablet' ? '左右滑动，或点两侧的箭头翻页' : '左右滑动，或点底部箭头翻页'} · 自动讲解可能有误，以教材和老师为准
+          </p>
         </div>
       </div>
+      {device === 'tablet' && (
+        <div class="side-arrows" role="group" aria-label="翻页">
+          <button class="side-arrow prev" aria-label="上一步" disabled={prevDisabled} onClick={prev}>←</button>
+          <button class="side-arrow next" aria-label="下一步" disabled={nextDisabled} onClick={next}>→</button>
+        </div>
+      )}
       {/* 导出长图专用：终态图形（全部 @fig、无高亮），屏幕外渲染，仅供序列化 */}
       {problem.system !== 'number' && problem.figureSpec && (
         <div ref={exportRef} class="export-only" aria-hidden="true">

@@ -122,6 +122,67 @@ try {
   await navigate(fileUrl('dist/index.html'));
   ok('刷新后保持已进首页（file:// localStorage 持久化）', await waitFor(`document.body.innerText.includes('看示例题') && !document.body.innerText.includes('先选一个 AI 厂商')`));
 
+  // 1a) 三大类设备适配：手机 / 平板 / 电脑（尺寸 + 操作模式）
+  const setDevice = async (w, h, mobile, touch) => {
+    await raw('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
+    await raw('Emulation.setTouchEmulationEnabled', { enabled: touch });
+    await navigate(fileUrl('dist/index.html'));
+    await waitFor(`document.body.innerText.includes('看示例题')`);
+    await sleep(350);
+  };
+  // 手机竖屏 390×844
+  await setDevice(390, 844, true, true);
+  const phoneHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; const r = cards[0]?.getBoundingClientRect(); return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, cardH: r?.height || 0, drop: document.querySelector('.drop-hint')?.innerText || '', sw: document.documentElement.scrollWidth, iw: innerWidth }; })()`);
+  ok('手机 390×844：归类 phone；首页 3 个入口（无文件夹）、2 列大卡片、提示按手机改写、无横向溢出', phoneHome.device === 'phone' && phoneHome.n === 3 && phoneHome.gridCols === 2 && phoneHome.cardH >= 100 && phoneHome.drop.includes('从相册') && phoneHome.sw === phoneHome.iw, JSON.stringify(phoneHome).slice(0, 220));
+  await ev(clickText('看示例题')); await sleep(650);
+  for (let i = 0; i < 3; i++) { await pressKey('ArrowRight', 'ArrowRight', 39); await sleep(320); }
+  const phoneSolve = await ev(`(() => { const pb = [...document.querySelectorAll('.pager-btn')]; const r = pb[0]?.getBoundingClientRect(); const vis = (e) => e && e.offsetParent !== null; return { dev: document.documentElement.dataset.device, btnW: r?.width || 0, btnVisible: pb.length === 2 && pb.every(vis), side: [...document.querySelectorAll('.side-arrow')].filter(vis).length, hint: document.querySelector('.key-hint')?.innerText || '', sw: document.documentElement.scrollWidth, iw: innerWidth, cur: document.querySelector('.step-stage.current')?.getAttribute('data-sid') || '' }; })()`);
+  ok('手机解题页：底部 52px 大箭头可见、无两侧箭头、滑动提示、无横向溢出', phoneSolve.dev === 'phone' && phoneSolve.btnVisible && phoneSolve.btnW >= 50 && phoneSolve.side === 0 && phoneSolve.hint.includes('左右滑动') && phoneSolve.hint.includes('底部箭头') && phoneSolve.sw === phoneSolve.iw && phoneSolve.cur === 'S1', JSON.stringify(phoneSolve).slice(0, 220));
+  // 触摸滑动翻页（在页面内派发标准 TouchEvent，靶点为画板区域；真实浏览器拖拽由同一套 onTouchStart/onTouchEnd 处理）
+  await ev(`window.scrollTo(0, 0); true`); await sleep(150);
+  const fireSwipe = (x1, x2, y) => `(() => {
+    const target = document.querySelector('.board') || document.querySelector('.solve');
+    const mk = (type, x) => { const t = new Touch({ identifier: 1, target, clientX: x, clientY: ${y}, pageX: x, pageY: ${y}, screenX: x, screenY: ${y} }); return new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [t], targetTouches: type === 'touchend' ? [] : [t], changedTouches: [t] }); };
+    target.dispatchEvent(mk('touchstart', ${x1}));
+    target.dispatchEvent(mk('touchmove', ${x2}));
+    target.dispatchEvent(mk('touchend', ${x2}));
+    return true;
+  })()`;
+  await ev(fireSwipe(310, 200, 450)); await sleep(350);
+  const afterSwipeL = await ev(`document.querySelector('.step-stage.current')?.getAttribute('data-sid') || ''`);
+  await ev(fireSwipe(180, 300, 450)); await sleep(350);
+  const afterSwipeR = await ev(`document.querySelector('.step-stage.current')?.getAttribute('data-sid') || ''`);
+  ok('手机触摸手势：在纸面左滑进入下一步（S2），右滑退回上一步（S1）', afterSwipeL === 'S2' && afterSwipeR === 'S1', JSON.stringify({ afterSwipeL, afterSwipeR }));
+  await ev(clickText('换一道题')); await sleep(350);
+  await ev(`document.querySelector('button[title="设置"]')?.click(); true`); await sleep(400);
+  const phoneSheet = await ev(`(() => { const s = document.querySelector('.settings'); const r = s?.getBoundingClientRect(); const inp = s?.querySelector('input.input'); return { w: Math.round(r?.width || 0), vw: innerWidth, inputFont: inp ? getComputedStyle(inp).fontSize : '' }; })()`);
+  ok('手机设置抽屉占满屏宽，输入框 16px（防 iOS 聚焦自动放大）', phoneSheet.w === phoneSheet.vw && phoneSheet.inputFont === '16px', JSON.stringify(phoneSheet));
+  await ev(clickText('关闭')); await sleep(300);
+
+  // 平板 820×1180（触屏）
+  await setDevice(820, 1180, true, true);
+  const tabHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; const r = cards[0]?.getBoundingClientRect(); return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, cardH: r?.height || 0, drop: document.querySelector('.drop-hint')?.innerText || '' }; })()`);
+  ok('平板 820×1180：归类 tablet；首页 4 个入口（含文件夹）、4 列大卡片、提示可用拖拽/粘贴', tabHome.device === 'tablet' && tabHome.n === 4 && tabHome.gridCols === 4 && tabHome.cardH >= 100 && tabHome.drop.includes('拖进窗口'), JSON.stringify(tabHome).slice(0, 200));
+  await ev(clickText('看示例题')); await sleep(650);
+  for (let i = 0; i < 3; i++) { await pressKey('ArrowRight', 'ArrowRight', 39); await sleep(320); }
+  const tabSolve = await ev(`(() => { const side = [...document.querySelectorAll('.side-arrow')]; const sr = side[0]?.getBoundingClientRect(); const pb = [...document.querySelectorAll('.pager-btn')]; const vis = (e) => e && e.offsetParent !== null; return { dev: document.documentElement.dataset.device, sideVisible: side.length === 2 && side.every(vis), sideW: sr?.width || 0, pagerBtnsVisible: pb.filter(vis).length, dots: document.querySelectorAll('.pager-dot').length, hint: document.querySelector('.key-hint')?.innerText || '', sw: document.documentElement.scrollWidth, iw: innerWidth, cur: document.querySelector('.step-stage.current')?.getAttribute('data-sid') || '' }; })()`);
+  ok('平板解题页：两侧悬浮 58px 箭头可见、底部只留圆点、提示滑动或两侧箭头、无横向溢出', tabSolve.dev === 'tablet' && tabSolve.sideVisible && tabSolve.sideW >= 56 && tabSolve.pagerBtnsVisible === 0 && tabSolve.dots === 5 && tabSolve.hint.includes('两侧') && tabSolve.sw === tabSolve.iw && tabSolve.cur === 'S1', JSON.stringify(tabSolve).slice(0, 220));
+  await ev(`document.querySelector('.side-arrow.next')?.click(); true`); await sleep(360);
+  const tabNext = await ev(`document.querySelector('.step-stage.current')?.getAttribute('data-sid') || ''`);
+  await ev(`document.querySelector('.side-arrow.prev')?.click(); true`); await sleep(360);
+  const tabPrev = await ev(`document.querySelector('.step-stage.current')?.getAttribute('data-sid') || ''`);
+  ok('平板两侧悬浮箭头可下一步/上一步（S1→S2→S1）', tabNext === 'S2' && tabPrev === 'S1', JSON.stringify({ tabNext, tabPrev }));
+  await ev(`document.querySelector('button[title="设置"]')?.click(); true`); await sleep(400);
+  const tabSheetW = await ev(`Math.round(document.querySelector('.settings')?.getBoundingClientRect().width || 0)`);
+  ok('平板设置抽屉为 540px 侧边抽屉', tabSheetW === 540, String(tabSheetW));
+  await ev(clickText('关闭')); await sleep(300);
+  await ev(clickText('换一道题')); await sleep(350);
+
+  // 电脑 1280×900
+  await setDevice(1280, 900, false, false);
+  const deskHome = await ev(`(() => { const cards = [...document.querySelectorAll('.home .capture-card')]; return { device: document.documentElement.dataset.device, n: cards.length, gridCols: getComputedStyle(document.querySelector('.home .capture-grid')).gridTemplateColumns.split(' ').length, side: [...document.querySelectorAll('.side-arrow')].filter(e => e.offsetParent !== null).length, drop: document.querySelector('.drop-hint')?.innerText || '' }; })()`);
+  ok('电脑 1280×900：归类 desktop；首页四入口 4 列、无悬浮箭头、保留拖拽/Ctrl+V 提示', deskHome.device === 'desktop' && deskHome.n === 4 && deskHome.gridCols === 4 && deskHome.side === 0 && deskHome.drop.includes('Ctrl+V'), JSON.stringify(deskHome).slice(0, 160));
+
   // 1b) 动态演示：## 运动 公式驱动动画（t 滑块 / 播放 / 暂停）
   await ev(clickText('看动态演示'));
   ok('动态演示进入播放器（出现 动态演示 时间条）', await waitFor(`!!document.querySelector('.motion-bar') && document.querySelectorAll('.board .motion-point').length === 1`));
