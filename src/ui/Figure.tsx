@@ -446,7 +446,8 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
           <g class="panel-captions">
             {scene.panels.map((p, i) => {
               const cxm = (p.x0 + p.x1) / 2 + (panelLayout.dx[i] || 0);
-              const cym = movedCaptions ? movedCaptions[i].y1 + 46 : Math.min(scene.height - 14, p.y1 + 46);
+              // 图名放在字母标签（基线下方约 36px）再往下，避免与点标签叠在一起
+              const cym = movedCaptions ? movedCaptions[i].y1 + 86 : Math.min(scene.height - 14, p.y1 + 86);
               return <text key={`cap-${i}`} x={cxm} y={cym} text-anchor="middle" class="fig-panel-caption">{p.caption}</text>;
             })}
           </g>

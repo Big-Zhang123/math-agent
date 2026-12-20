@@ -694,5 +694,43 @@ console.log('\n[15] 依据翻译成角/线段名（不暴露引擎 id）+ 本机
   check('Node 环境没有 File System Access API：自动退回本地存档 + 导出/导入备份', supportsFileSystemAccess() === false);
 }
 
+console.log('\n[16] 逐图重绘计划（多图例「基线点 + 公共顶点射线」按构型精确重排，不沿用估读坐标）');
+{
+  const planSpec = {
+    // 故意给一堆乱七八糟的旧坐标/旧元素：有 figures 时应该完全忽略它们
+    points: [{ id: 'X', x: 0.9, y: 0.1, label: 'X', source: 'printed' as const }, { id: 'Y', x: 0.1, y: 0.9, label: 'Y', source: 'printed' as const }],
+    elements: [{ type: 'ray' as const, from: 'X', through: 'Y', source: 'printed' as const }],
+    layout: {
+      angles: [{ at: ['A', 'O', 'N'] as [string, string, string], deg: 90 }, { at: ['A', 'O', 'B'] as [string, string, string], deg: 30 }],
+      rightAngles: [['A', 'O', 'N'] as [string, string, string]],
+      bisectors: [{ at: 'P', ray: 'S', from: 'R', to: 'T' }],
+      figures: [
+        { caption: '图1', points: ['P', 'R', 'S', 'T'], vertex: 'P', baseline: ['P'], baselineKind: 'line' as const, rays: ['T', 'S', 'R'] },
+        { caption: '图2', points: ['M', 'O', 'N', 'A', 'B'], vertex: 'O', baseline: ['M', 'O', 'N'], baselineKind: 'segment' as const, rays: ['B', 'A'] },
+        { caption: '备用图', points: ['M', 'O', 'N'], baseline: ['M', 'O', 'N'], baselineKind: 'segment' as const, rays: [] },
+      ],
+    },
+  };
+  const re = relayoutFigureSpec(planSpec as any)!;
+  const sc = sceneFromSpec(re);
+  check('逐图重绘：忽略旧坐标与旧元素，只保留计划里的三张图（旧点 X/Y 不再出现）', !sc.pos.X && !sc.pos.Y && sc.points.some(p => p.name === 'P') && sc.points.some(p => p.name === 'A'), JSON.stringify(sc.points.map(p => p.name)));
+  check('三张图的图名都在：图1 / 图2 / 备用图，且分属三个独立图块', sc.panels?.length === 3 && ['图1', '图2', '备用图'].every(c => sc.panels!.some(p => p.caption === c)), JSON.stringify(sc.panels?.map(p => p.caption)));
+  const P_ = sc.pos.P, R_ = sc.pos.R, S_ = sc.pos.S, T_ = sc.pos.T;
+  const rayIds = new Set(sc.rays.map(r => r.id));
+  check('图1：从 P 出发画了 PR、PS、PT 三条射线，三条都在基线上方（y 小于 P），右到左顺序 T/S/R', ['ray_PT', 'ray_PS', 'ray_PR'].every(id => rayIds.has(id)) && R_.y < P_.y && S_.y < P_.y && T_.y < P_.y && T_.x > S_.x && S_.x > R_.x, JSON.stringify({ P: P_, R: R_, S: S_, T: T_ }));
+  check('图1：基线是一条穿过 P 的水平直线（有 line 元素），PS 平分 ∠RPT（∠RPS=∠SPT）', sc.rays.some(r => r.type === 'line') && Math.abs(angleDeg(R_, P_, S_) - angleDeg(S_, P_, T_)) < 0.5 && angleDeg(R_, P_, T_) > 100, JSON.stringify({ RPS: angleDeg(R_, P_, S_), SPT: angleDeg(S_, P_, T_) }));
+  const M_ = sc.pos.M, O_ = sc.pos.O, N_ = sc.pos.N, A_ = sc.pos.A, B_ = sc.pos.B;
+  check('图2：M、O、N 在同一水平线上且 M 在左、N 在右；O 是射线顶点', Math.abs(M_.y - O_.y) < 1e-6 && Math.abs(O_.y - N_.y) < 1e-6 && M_.x < O_.x && O_.x < N_.x, JSON.stringify({ M: M_, O: O_, N: N_ }));
+  check('图2：∠AON=90°、∠AOB=30°，OA 竖直向上、OB 在 OA 右侧（约 60°），自动带上直角记号', Math.abs(angleDeg(A_, O_, N_) - 90) < 0.5 && Math.abs(angleDeg(A_, O_, B_) - 30) < 0.5 && Math.abs(A_.x - O_.x) < 0.5 && A_.y < O_.y && B_.x > O_.x && B_.y < O_.y, JSON.stringify({ AON: angleDeg(A_, O_, N_), AOB: angleDeg(A_, O_, B_), A: A_, B: B_ }));
+  check('图2：只画了图上有的射线 OB、OA（不画文字里提到的动射线 OC/OD）', sc.rays.filter(r => r.type === 'ray' && (r.from === 'O')).map(r => r.id).sort().join(',') === 'ray_OA,ray_OB');
+  const dup = sc.points.filter(p => p.label === 'M' || p.label === 'O' || p.label === 'N');
+  check('备用图与图2重名点（M/O/N）：用唯一内部 id 区分，标签仍显示 M/O/N；备用图只有一条基线段、没有射线', dup.length === 6 && ['M_2', 'O_2', 'N_2'].every(id => !!sc.pos[id]) && sc.rays.filter(r => r.type === 'ray' && (r.from === 'O_2')).length === 0 && sc.rays.some(r => r.type === 'segment' && r.from === 'M_2' && r.to === 'N_2'), JSON.stringify({ dup: sc.points.filter(p => ['M', 'O', 'N'].includes(p.label || '')).map(p => p.name) }));
+  // 三张图在水平方向互不重叠
+  const panels = sc.panels!;
+  check('三张图各占独立槽位、水平方向互不重叠（图块间距 ≥ 20）', panels.length === 3 && panels[0].x1 + 20 <= panels[1].x0 && panels[1].x1 + 20 <= panels[2].x0, JSON.stringify(panels.map(p => [Math.round(p.x0), Math.round(p.x1)])));
+  const labels = re.texts!.filter(t => typeof t !== 'string').map(t => (t as any).text);
+  check('字母标签与图名重新摆放：R/S/T/A/B/图1/图2/备用图 都有', ['R', 'S', 'T', 'A', 'B', '图1', '图2', '备用图'].every(x => labels.includes(x)), JSON.stringify(labels));
+}
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 if (fail) process.exit(1);

@@ -2,7 +2,7 @@
 // 这里读取图例构型（FigureSpec.layout：谁在谁内部、射线的绕行顺序、直角、角平分线、中点、长度比例…），
 // 再用本地几何约束求解把点重新算到精确位置（坐标只作为「大致朝向/粗细」的初始值，不直接沿用）。
 // 解题阶段也会拿到 figureLayoutNotes() 的构型说明，用来判定分类讨论该取哪种情况。
-import type { FigureLayout, FigureSpec, FigureMark } from '../contracts';
+import type { FigureElement, FigureLayout, FigureMark, FigurePoint, FigureSpec, FigureText } from '../contracts';
 import { sceneFromSpec, angleDeg } from './scene';
 
 const W = 1000;
@@ -255,9 +255,203 @@ function inferRayOrders(spec: FigureSpec, pos: Record<string, { x: number; y: nu
  * 用本地几何约束求解重算各点坐标，返回新的 FigureSpec（不修改入参）。
  * 没有 layout 或没有任何可用约束时，只按图例射线推断顺序并原样返回坐标（不会乱动已有图形）。
  */
+/**
+ * 逐图重绘（重绘计划版）：当 layout.figures 给出了每张图的「基线上的点 + 公共顶点 + 从右到左的射线」时，
+ * 完全不使用照片估读的坐标和连线关系：每张图分配独立槽位，基线水平，射线按约束算出的角度画在上方，
+ * 图名与字母点标签重新摆放，多张图之间留出空隙。这样即使识图把点/线坐标估得偏到姥姥家，重绘图仍然和原图同构。
+ */
+function relayoutByPlans(spec: FigureSpec): FigureSpec {
+  const layout = spec.layout ?? {};
+  const plans = (layout.figures ?? []).filter(p => p && ((p.baseline?.length ?? 0) + (p.rays?.length ?? 0) + (p.points?.length ?? 0) > 0));
+  const next: FigureSpec = { ...spec, points: [], elements: [], marks: [], texts: [] };
+  if (!plans.length) return next;
+  const marginX = 44, gap = 26, n = plans.length;
+  const slotW = Math.min(400, (W - marginX * 2 - gap * (n - 1)) / n);
+  const totalW = slotW * n + gap * (n - 1);
+  const startX = (W - totalW) / 2;
+  const baseY = 510;
+  const pts: FigurePoint[] = [];
+  const els: FigureElement[] = [];
+  const marks: FigureMark[] = [];
+  const texts: FigureText[] = [];
+  const allRight: Array<[string, string, string]> = [];
+  const usedIds = new Set<string>();
+  const helperPrefix = '__plan_';
+  const pushText = (text: string, x: number, y: number) => texts.push({ text, x: clamp(x / W, 0.01, 0.99), y: clamp(y / H, 0.01, 0.99), kind: 'name', source: 'printed', confidence: 0.99 });
+
+  plans.forEach((plan, pi) => {
+    const slotX0 = startX + pi * (slotW + gap), slotX1 = slotX0 + slotW;
+    const cx = slotX0 + slotW / 2;
+    const baseline = [...new Set((plan.baseline ?? []).filter(Boolean))];
+    const planRays = [...new Set((plan.rays ?? []).filter(Boolean))].filter(r => !baseline.includes(r));
+    const vertex = plan.vertex || baseline[0] || '';
+    const allPts = new Set<string>([...(plan.points ?? []), ...baseline, ...planRays, ...(vertex ? [vertex] : [])]);
+    // 不同图例可能用相同字母（如 图2 与 备用图 都有 M、O、N）：后面的图例用唯一内部 id，但标签仍显示原字母
+    const gid: Record<string, string> = {};
+    allPts.forEach(name => {
+      let id = name;
+      if (usedIds.has(id)) { let k = 2; while (usedIds.has(`${name}_${k}`)) k++; id = `${name}_${k}`; }
+      usedIds.add(id); gid[name] = id;
+    });
+    const pos: Record<string, { x: number; y: number }> = {};
+    // 基线点：水平排开（只有一个点 P 时放在槽位正中）
+    if (baseline.length) {
+      const bx0 = slotX0 + slotW * 0.14, bx1 = slotX1 - slotW * 0.14;
+      baseline.forEach((name, i) => {
+        pos[name] = { x: baseline.length === 1 ? cx : bx0 + (bx1 - bx0) * (i / (baseline.length - 1)), y: baseY };
+      });
+    }
+    if (vertex && !pos[vertex]) pos[vertex] = { x: cx, y: baseY };
+    const v = vertex ? pos[vertex] : { x: cx, y: baseY };
+    const vi = baseline.indexOf(vertex);
+    const rightBase = vi >= 0 && vi < baseline.length - 1 ? baseline[vi + 1] : '';
+    const leftBase = vi > 0 ? baseline[vi - 1] : '';
+
+    // 需要画的射线（计划里的 + 只出现在平分线/角度约束里、但确实是顶点处射线的）
+    const drawnRays = new Set(planRays);
+    const order: string[] = [];
+    if (rightBase) order.push(rightBase);
+    for (const r of planRays) if (!order.includes(r)) order.push(r);
+    if (leftBase) order.push(leftBase);
+    // 平分线射线若没写进 rays：按 from..to 之间插入顺序并画出来
+    for (const b of layout.bisectors ?? []) {
+      if (b.at !== vertex || !b.ray || b.ray === vertex || order.includes(b.ray)) continue;
+      const fi = order.indexOf(b.from), ti = order.indexOf(b.to);
+      if (fi < 0 || ti < 0) continue;
+      const lo = Math.min(fi, ti), hi = Math.max(fi, ti);
+      order.splice(Math.floor((lo + hi) / 2) + 1, 0, b.ray);
+      drawnRays.add(b.ray);
+    }
+    const m = order.length;
+    const idx = (name: string) => order.indexOf(name);
+    const hasRB = !!rightBase, hasLB = !!leftBase;
+    const base0 = hasRB ? 0 : (hasLB ? 45 : 25);
+    // 初始角度：有左基线点（180°）时末条射线落在 180°；否则上方扇形默认展开
+    const fanEnd = hasLB ? 180 : base0 + Math.min(120, Math.max(50, 38 * Math.max(1, drawnRays.size)));
+    const initAng: number[] = [];
+    if (m === 1) initAng.push(base0 + (hasRB || hasLB ? 60 : 45));
+    else for (let i = 0; i < m; i++) initAng.push(base0 + (fanEnd - base0) * (i / (m - 1)));
+    const g0: number[] = [];
+    for (let i = 0; i < m - 1; i++) g0.push(Math.max(1, initAng[i + 1] - initAng[i]));
+
+    const eqs: Eq[] = [];
+    const rangeEq = (i: number, j: number, rhs: number, skip = false) => {
+      let a = i, b = j;
+      if (a > b) { const t = a; a = b; b = t; }
+      if (skip || a === b) return;
+      const c: number[] = new Array(Math.max(0, m - 1)).fill(0);
+      addRange(c, a, b, 1);
+      eqs.push({ c, rhs });
+    };
+    const addAngle = (A: string, O: string, B: string, deg: number) => {
+      if (O !== vertex) return;
+      const i = idx(A), j = idx(B);
+      if (i < 0 || j < 0 || i === j) return;
+      rangeEq(i, j, deg);
+    };
+    for (const ang of layout.angles ?? []) {
+      if (ang?.at?.[1] === vertex && typeof ang.deg === 'number' && ang.deg > 0 && ang.deg < 360) addAngle(ang.at[0], ang.at[1], ang.at[2], ang.deg);
+    }
+    for (const ra of layout.rightAngles ?? []) if (ra?.[1] === vertex) addAngle(ra[0], ra[1], ra[2], 90);
+    for (const b of layout.bisectors ?? []) {
+      if (b.at !== vertex) continue;
+      let fi = idx(b.from), ti = idx(b.to), ri = idx(b.ray);
+      if (fi < 0 || ti < 0 || ri < 0) continue;
+      if (fi > ti) { const t = fi; fi = ti; ti = t; }
+      if (ri <= fi || ri >= ti) continue;
+      const c: number[] = new Array(Math.max(0, m - 1)).fill(0);
+      addRange(c, fi, ri, 1); addRange(c, ri, ti, -1);
+      eqs.push({ c, rhs: 0 });
+    }
+    for (const ar of layout.angleRatios ?? []) {
+      const parts = ar?.parts;
+      if (!parts || parts.length !== 2) continue;
+      const r0 = Number(ar.ratio?.[0]), r1 = Number(ar.ratio?.[1]);
+      if (!(r0 > 0) || !(r1 > 0)) continue;
+      const seg = (p: [string, string, string]): [number, number] | null => {
+        if (p?.[1] !== vertex) return null;
+        let i = idx(p[0]), j = idx(p[2]);
+        if (i < 0 || j < 0 || i === j) return null;
+        if (i > j) { const t = i; i = j; j = t; }
+        return [i, j];
+      };
+      const s0 = seg(parts[0]), s1 = seg(parts[1]);
+      if (!s0 || !s1) continue;
+      const c: number[] = new Array(Math.max(0, m - 1)).fill(0);
+      addRange(c, s0[0], s0[1], r1); addRange(c, s1[0], s1[1], -r0);
+      eqs.push({ c, rhs: 0 });
+    }
+    // 有左基线点（如 OM 在左侧）时，最左射线固定在 180°
+    if (hasLB && m >= 2) rangeEq(0, m - 1, 180 - base0);
+    const gaps = (m >= 2 && eqs.length) ? solveGaps(g0, eqs, 0.5) : g0;
+    if (m >= 2 && !eqs.length) {
+      // 没有额外约束时：优先保持上面算好的均匀扇形（gaps 初值即可）
+    }
+    // 按角度定位射线端点（半径只影响长短，收进本图槽位内）
+    let theta = m ? (hasRB ? 0 : base0) : 0;
+    for (let i = 0; i < m; i++) {
+      if (i > 0) theta += gaps[i - 1];
+      const name = order[i];
+      if (!name || !drawnRays.has(name) || baseline.includes(name)) continue;
+      const rad = theta * DEG;
+      const ux = Math.cos(rad), uy = -Math.sin(rad);
+      let len = Math.min(slotW * 0.40, 330);
+      if (ux > 1e-6) len = Math.min(len, (slotX1 - 14 - v.x) / ux);
+      if (ux < -1e-6) len = Math.min(len, (v.x - slotX0 + 14) / (-ux));
+      if (uy < -1e-6) len = Math.min(len, (v.y - 70) / (-uy));
+      len = Math.max(len, 70);
+      pos[name] = { x: v.x + ux * len, y: v.y + uy * len };
+    }
+    // 基线元素
+    if (baseline.length >= 2) {
+      const kind = plan.baselineKind === 'line' ? 'line' : 'segment';
+      if (kind === 'line') els.push({ type: 'line', from: gid[baseline[0]], through: gid[baseline[baseline.length - 1]], source: 'printed' });
+      else els.push({ type: 'segment', from: gid[baseline[0]], to: gid[baseline[baseline.length - 1]], source: 'printed' });
+    } else if (baseline.length === 1) {
+      // 直线只过顶点 P（如「点 P 在直线 l 上」）：加一个隐藏辅助点，用 line 元素穿过 P 画出水平直线
+      const helper = `${helperPrefix}${pi}`;
+      usedIds.add(helper);
+      pts.push({ id: helper, x: clamp((slotX0 + 8) / W, 0.01, 0.99), y: baseY / H, hidden: true, source: 'printed' });
+      pos[helper] = { x: slotX0 + 8, y: baseY };
+      els.push({ type: 'line', from: helper, through: gid[baseline[0]], source: 'printed' });
+    }
+    // 射线元素
+    for (const r of drawnRays) if (pos[r] && r !== vertex) els.push({ type: 'ray', from: gid[vertex], through: gid[r], source: 'printed' });
+    // 直角记号（属于本图的）
+    for (const ra of layout.rightAngles ?? []) {
+      if (ra?.length === 3 && allPts.has(ra[0]) && allPts.has(ra[1]) && allPts.has(ra[2]) && pos[ra[0]] && pos[ra[1]] && pos[ra[2]]) {
+        if (!allRight.some(x => x.join('') === ra.join(''))) allRight.push([ra[0], ra[1], ra[2]]);
+      }
+    }
+    // 点与标签
+    allPts.forEach(name => {
+      const p = pos[name];
+      if (!p) return;
+      pts.push({ id: gid[name], x: clamp(p.x / W, 0.01, 0.99), y: clamp(p.y / H, 0.01, 0.99), label: name, source: 'printed', confidence: 0.99 });
+      let lx = p.x, ly = p.y + 36;
+      if (drawnRays.has(name) && name !== vertex) {
+        const dx = p.x - v.x, dy = p.y - v.y, dl = Math.hypot(dx, dy) || 1;
+        lx = p.x + (dx / dl) * 30; ly = p.y + (dy / dl) * 30 + 10;
+      } else if (name === vertex) {
+        lx = p.x - (baseline.length > 1 && vi > 0 ? 22 : 0); ly = p.y + 36;
+      }
+      lx = Math.min(slotX1 - 8, Math.max(slotX0 + 8, lx));
+      ly = Math.min(H - 6, Math.max(16, ly));
+      pushText(name, lx, ly);
+    });
+    if (plan.caption) pushText(plan.caption, cx, baseY + 92);
+  });
+  // 没被任何 plan 覆盖的旧点（非计划图的残余）不保留；直角记号统一补到 marks
+  for (const r of allRight) marks.push({ kind: 'rightAngle', refs: [r.join('')], source: 'printed' });
+  next.points = pts; next.elements = els; next.marks = marks; next.texts = texts;
+  return next;
+}
+
 export function relayoutFigureSpec(spec: FigureSpec | null | undefined): FigureSpec | null {
   if (!spec) return null;
   const next: FigureSpec = { ...spec, points: (spec.points ?? []).map(p => ({ ...p })), elements: spec.elements?.map(e => ({ ...e })), marks: spec.marks?.map(m => ({ ...m })) };
+  // 有逐图重绘计划时：优先完全按计划重排（不沿用照片估读坐标）
+  if (next.layout?.figures?.length) return relayoutByPlans(next);
   const printed = next.points.filter(p => !p.source || p.source === 'printed');
   if (!printed.length) return next;
   const pos: Record<string, { x: number; y: number }> = {};

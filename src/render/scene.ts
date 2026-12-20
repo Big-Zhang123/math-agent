@@ -92,6 +92,8 @@ export function sceneFromSpec(spec: FigureSpec | null | undefined): Scene {
     const v = { x: p.x * VIEW_W, y: p.y * VIEW_H };
     pos[p.id] = v;
     scene.pos[p.id] = v;
+    // 辅助定位点（如确定无限直线方向的第二点）只进 pos 供裁剪/射线用，不画成点、不标字母
+    if (p.hidden) continue;
     scene.points.push({ id: ptId(p.id), name: p.id, x: v.x, y: v.y, label: p.label ?? p.id });
     scene.idSet.add(ptId(p.id));
   }
@@ -205,7 +207,7 @@ export function sceneFromSpec(spec: FigureSpec | null | undefined): Scene {
   const multi = Object.values(comps).filter(c => c.names.length >= 2 || c.hasEl);
   if (multi.length > 1) {
     multi.sort((a, b) => ((a.x0 + a.x1) / 2) - ((b.x0 + b.x1) / 2));
-    const capRe = /^(图|Figure|Fig\.?)\s*[0-9０-９一二三四五六七八九十]+$/i;
+    const capRe = /^(?:(?:图|Figure|Fig\.?)\s*[0-9０-９一二三四五六七八九十]+|备用图)$/i;
     const caps = scene.texts.filter(t => capRe.test(t.text.trim())).slice().sort((a, b) => a.x - b.x);
     if (caps.length) {
       const capIds = new Set(caps.map(c => c.id));

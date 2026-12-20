@@ -1,4 +1,4 @@
-import type { KBEntry } from '../data/kb';
+﻿import type { KBEntry } from '../data/kb';
 import { FORBIDDEN_TERMS } from '../data/kb';
 import type { SystemKind } from '../contracts';
 
@@ -45,7 +45,12 @@ export const P1_OCR_PROMPT = `你现在只做「抄录 + 清晰度评估 + 学�
       "pointOrders": [["A", "M", "B"]],
       "midpoints": [{ "point": "M", "of": ["A", "B"] }],
       "lengths": [{ "a": "A", "b": "M", "len": 3 }],
-      "lengthRatios": [{ "parts": [["A", "M"], ["M", "B"]], "ratio": [1, 1] }]
+      "lengthRatios": [{ "parts": [["A", "M"], ["M", "B"]], "ratio": [1, 1] }],
+      "figures": [
+        { "caption": "图1", "points": ["P", "R", "S", "T"], "vertex": "P", "baseline": ["P"], "baselineKind": "line", "rays": ["T", "S", "R"] },
+        { "caption": "图2", "points": ["M", "O", "N", "A", "B"], "vertex": "O", "baseline": ["M", "O", "N"], "baselineKind": "segment", "rays": ["B", "A"] },
+        { "caption": "备用图", "points": ["M", "O", "N"], "baseline": ["M", "O", "N"], "baselineKind": "segment", "rays": [] }
+      ]
     }
   },
   "ignoredInk": [],
@@ -78,6 +83,15 @@ export const P1_OCR_PROMPT = `你现在只做「抄录 + 清晰度评估 + 学�
    - pointOrders：共线点按图例从一端到另一端的顺序（如 ["A","M","B"] 表示 M 在 A、B 之间）；midpoints / lengths / lengthRatios：图例或题干给出的中点、长度、比例。
    - notes：用一句初中生能懂的话写关键位置关系（如「OC 在 ∠AOB 内部」「N 在 AB 的延长线上」）。
    - 只写图例/题干确实给出的信息；没有的字段省略或写 []；图例上有几条射线、几个共线点就列全，不要漏。layout 的字母必须与 points 里的点名一致。
+   - **figures（逐图重绘计划，最重要；程序会完全按它重画，不依赖你估的坐标）**：当一张图可以描述成「一条基线（直线/线段）上的点 + 一个公共顶点 + 从顶点出发的若干射线」时，为它写一条：
+     * 「caption」：图名，照抄图上印刷的（如 "图1"、"图2"、"备用图"）。
+     * 「baseline」：图里那条水平/倾斜的直线或线段上出现的**所有字母点，按图例从左到右**排列（如 「["M","O","N"]」）；若直线只经过顶点、图上没有别的基线字母（如「点 P 在直线 l 上」），写 「["P"]」。图上没有基线就省略。
+     * 「baselineKind」：基线是穿过两端的无限直线写 「"line"」，只是在两点之间/附近的线段写 「"segment"」；只有一个点时写 「"line"」。
+     * 「vertex」：射线的公共端点（如 P、O），必须也出现在 「points」 里。
+     * 「rays」：从顶点出发的**印刷出来的**射线经过的字母点，按图例里**从右到左**（逆时针、从基线上方右侧开始）的顺序列出，不含顶点。例如图1 有三条射线 PR、PS、PT（PT 最靠右）→ 「["T","S","R"]」；图2 有两条射线 OA、OB（OB 靠右、OA 靠上）→ 「["B","A"]」；只有直线没有射线的「备用图」→ 「[]」。**不要编造图上没有画出的射线**（动态文字里提到的 OD、OC 等如果图上没画就不要写进 rays）。
+     * 「points」：这张图里出现的**所有**字母点（含顶点、基线点、射线端点），一个不漏。
+     * **每张印刷的图各写一条 figures，按图从左到右排列**；同一页的图1、图2、备用图要分开写，绝不能把图1的点/射线写到图2里。不是「基线点 + 公共顶点射线」构型的复杂图（如三角形、圆、网格）不要硬套 figures，省略它、继续用 points/elements 按坐标估读。
+     * 坐标 x,y 对 figures 里的图不再重要（程序按 figures 重排），但你仍要把 points/elements 里这些点的字母写全，方便脚本引用。
 9. 只输出 JSON。`;
 
 export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: boolean, seedHint?: string, subQuestions?: Array<{ label?: string; text: string }>): string {

@@ -5,6 +5,8 @@ export type InkSource = 'printed' | 'handwritten' | 'uncertain';
 export interface FigurePoint {
   id: string; x: number; y: number; label?: string;
   source?: InkSource; confidence?: number;
+  /** 仅作为辅助定位点（如无限直线经过的第二点），不画点、不标字母 */
+  hidden?: boolean;
 }
 export interface FigureElement {
   type: 'ray' | 'line' | 'segment' | 'angleArc';
@@ -20,6 +22,21 @@ export interface FigureText { text: string; x: number; y: number; kind?: 'name' 
 export interface IgnoredInk {
   id?: string; kind?: string; bbox?: [number, number, number, number];
   description: string; possiblyCondition?: boolean;
+}
+/** 单张图的「重绘计划」：基线上的点 + 公共顶点出发的若干射线（不需要照片坐标，本地按构型精确重排） */
+export interface FigurePanelPlan {
+  /** 图名，如 "图1" / "图2" / "备用图" */
+  caption?: string;
+  /** 这张图里所有的字母点（含顶点、基线点、射线端点） */
+  points?: string[];
+  /** 射线公共顶点（如 P、O） */
+  vertex?: string;
+  /** 基线上的所有点，按图例从左到右（如 ["M","O","N"]；直线只过顶点 P 时写 ["P"]） */
+  baseline?: string[];
+  /** 基线画成无限直线（line）还是线段（segment）；只有顶点一个点时默认 line，多个点默认 segment */
+  baselineKind?: 'line' | 'segment';
+  /** 从顶点出发的印刷射线经过点，按图例从右到左（逆时针，从基线上方右侧开始）顺序列出，不含顶点 */
+  rays?: string[];
 }
 /** 图例构型：从题目图例里读出的「位置关系/构型」（不含坐标精度），用于本地重新绘制精确图形与判定分类讨论 */
 export interface FigureAngleRatio { parts: Array<[string, string, string]>; ratio: [number, number]; }
@@ -44,6 +61,8 @@ export interface FigureLayout {
   lengths?: Array<{ a: string; b: string; len?: number; ratio?: number }>;
   /** 线段长度比例（如 AB:BC = 2:1 → parts=[["A","B"],["B","C"]], ratio=[2,1]） */
   lengthRatios?: Array<{ parts: Array<[string, string]>; ratio: [number, number] }>;
+  /** 多图 / 射线与基线构型的逐图重绘计划（优先于估读坐标；没有时仍按上面的约束重排） */
+  figures?: FigurePanelPlan[];
 }
 
 export interface FigureSpec {

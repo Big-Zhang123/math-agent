@@ -1,7 +1,7 @@
 ﻿# 数学解题 Agent · 交接文档（HANDOVER）
 
 > 交接日期：2026-12-20 ｜ 最初方案：`01-开发方案与可行性评估.md`（v2.3，仅本地保留、不入库）
-> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 201/201、真实 Edge `file://` E2E 78/78）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
+> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 211/211、真实 Edge `file://` E2E 78/78）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
 
 ---
 
@@ -11,13 +11,13 @@
 |---|---|
 | 直接体验成品 | 双击 `math-agent.html`（用 Edge / Chrome）→ 首次向导点「免费额度厂商」零填写进首页 → 点「看示例题」（静态题）或「看动态演示」（动角题，可拖 t / 播放动画），都不耗任何 AI 额度 |
 | 改代码后重新出包 | `npm install` → `npm run typecheck` → `npm test` → `npm run build` → `npm run pack` → `npm run e2e` |
-| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 294 kB，单文件、无 Key、无运行时 CDN） |
+| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 301 kB，单文件、无 Key、无运行时 CDN） |
 | 接真实模型 | 打开 `math-agent.html` → 设置（或首次向导）→ 选厂商 → 粘贴**你自己的** Key → 点「拉取模型列表」看三组模型分类并自动预选 → 「测试连接」→ 开始用 |
 | 看工程细节 | 设置 → 「工程数据（默认隐藏）」打开，解题页才显示每步 Markdown 原文、`@check` 结果、知识点与日期；默认界面完全干净 |
 
 **关键数字（2026-12-20 最后一次构建）**
 
-- `math-agent.html`：300,762 字节；`dist/index.html`：250.79 kB（gzip 84.37 kB），两者哈希一致。
+- `math-agent.html`：307,928 字节；`dist/index.html`：250.79 kB（gzip 84.37 kB），两者哈希一致。
 - `npm run typecheck`：通过。
 - `npm test`：**178 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
 - `npm run e2e`（真实 Edge headless + CDP，`file://`）：**78 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
@@ -292,6 +292,7 @@
 23. **动态多图例防重叠**：`src/render/panels.ts`（`expandedPanelBoxes` / `computePanelShifts` / `shiftedBoxes` / `makePanelOfPoint` / `nearestPanel` / `boxesOverlap`）；`Figure.tsx` 在 `motion` 存在且 `scene.panels.length > 1` 时，用 72 个时刻的 `motionTrail` 求运动轨迹包围盒（+120 外扩）并入运动所属图例的占地（原图例点包围盒 +110 外扩），检测到与相邻图例冲突后按原左右顺序横向拉开、间距 ≥36px，并为该图例内每个静态元素（点/射线/弧/记号/刻度/标签/@fig 新增弧与标签/脉冲）、思路动画层、动态层及图名统一加同一 `translate(dx dy)`，画板 viewBox 自动扩到平移后的全部内容；归属判定优先按运动引用的静态点名匹配图例（如绕 P 旋转 → 图2），退化为轨迹中心最近图例；非动态或单图例不移动；自测新增 `[14]` 10 项，E2E 78。
 24. **Ollama `file://` 跨域排查（对照 OpenCode）**：实测本机 Ollama 默认对 `Origin: null`（`file://` 页面）返回 403；设置 `OLLAMA_ORIGINS=*` 重启后返回 200 + `Access-Control-Allow-Origin: *`，预检 204。OpenCode 配 Ollama 用 `@ai-sdk/openai-compatible` + `baseURL: http://localhost:11434/v1`（无需真实 Key、手写模型名），请求由本机进程发出，无浏览器 CORS。修复：`pullErrorText(e, local)` 对 `noKey` 厂商优先用 `e.hint`，不再显示通用“换一家厂商”；`localHint` 扩写为分步排查（启动 Ollama / `ollama pull` / `OLLAMA_ORIGINS=*` 的 Windows·macOS·Linux 设置 / 重新连接）；首次向导与设置里 Ollama 提示同步补充。自测 `[11]` 断言更新，E2E 新增 1 项。
 25. **依据翻译 + 文字颜色高亮 + 本机数据文件**：① `ghostEvidenceChips()` 把思路卡「依据」里的图上证据翻译成角名（`∠AOB`）或线段名（`AM`、`MB`、`AB`），过滤 `label_*` / `pt_*` 等引擎 id 与散点字母；只给两条共顶点射线时自动合成夹角；② 题干/依据里被标记的文字不再铺背景色块，改为蓝色加粗字体（`.stem .hl-given.on` / `.ref-chip.cond-ref.on` 背景透明、`color:#1d4ed8`；依据图元用青色文字）；③ 新增 `src/persist.ts`：`buildDataPayload/parseDataPayload`（`{app,version,savedAt,cfg,history}`，sessionOnly 不写 Key，历史 ≤50）、File System Access API（`showSaveFilePicker/showOpenFilePicker` + IndexedDB 存句柄 + 权限查询/请求 + 自动写入防抖 500ms）、下载/导入备份 JSON；设置新增「本机数据文件」区块（新建/选择、打开已有、重新授权并读取、导出/导入备份、断开），启动时自动读回、`navigator.storage.persist()`；桌面 Chromium 写文件，手机/Safari/Firefox 退回本地存档 + 导出/导入；自测新增 `[15]` 11 项，E2E 新增 3 项（总 78：依据只显示角名、文字高亮无背景、设置含本机数据文件区块）。
-26. **Ollama 真实本机联调（Windows 桌面 + 本机 Ollama 0.40.24 + qwen3-vl:8b-instruct-q4_K_M）**：① 系统环境变量 `OLLAMA_ORIGINS=*` 并重启 Ollama 后 `file://` 可直连；② Ollama 改走原生 `/api/chat`：`options.num_ctx=32768`、`think=false`、`options.num_predict=maxTokens`，识图图片转 `messages[].images` base64，预载 `/api/generate` 带 `options.num_ctx=32768`；`probeText` 本机 maxTokens 64；本机识图超时 300s；`recommendModels` 排除 coder 类纯文字模型、无合适文字模型时复用视觉对话模型；③ 本地 8b 模型容错：`relayoutFigureSpec` 按 `layout.rayOrders` 自动补全漏写的射线端点与 `ray` 元素；校验器接受不带前缀的 `O`/`OM`/`AOB`、端点存在的 `ray_XY/seg_XY`、`@check` 的 `let a=1, b=2` 逗号写法、`expect BOC=AOB-AOC`（结论变量=算式，右边为纯数字仍报错）；④ `solvePrompt` 新增多小问硬性要求（列出所有小问、必须全部作答、answer 写全、绝不能只答第一问）；⑤ 实测流程：Ollama 自动连接拉取 7 个模型 → 预载到 GPU（8s）→ 上传自绘「∠AOB=90°、OC 在内、∠AOC=30° 求 ∠BOC」题图 → 识图 33s → 重绘图含 90° 与 A/B/C → 讲解 18s 通过本地校验 → 3 步推导得出 60° → 思路卡依据仅显示条件原文 + ∠AOB/∠AOC/∠COB，图纸证据蓝色高亮/其余变暗 → 「看原图」原图叠加正常 → 刷新后配置与历史仍在；⑥ 多小问压轴照片（微信图片_20261220161534…）本地 8b 识图/长题仍不稳定（可能漏子问条件或只答第一问），属本地小模型能力边界。自测新增 4 项（总 201，Ollama 原生请求/响应/图片格式 + 补全射线 + 逗号/expect 容错），E2E 78（E2E 用 `E2E_PORT=9444` 避开被占用的 9333）。
+26. **Ollama 真实本机联调（Windows 桌面 + 本机 Ollama 0.40.24 + qwen3-vl:8b-instruct-q4_K_M）**：① 系统环境变量 `OLLAMA_ORIGINS=*` 并重启 Ollama 后 `file://` 可直连；② Ollama 改走原生 `/api/chat`：`options.num_ctx=32768`、`think=false`、`options.num_predict=maxTokens`，识图图片转 `messages[].images` base64，预载 `/api/generate` 带 `options.num_ctx=32768`；`probeText` 本机 maxTokens 64；本机识图超时 300s；`recommendModels` 排除 coder 类纯文字模型、无合适文字模型时复用视觉对话模型；③ 本地 8b 模型容错：`relayoutFigureSpec` 按 `layout.rayOrders` 自动补全漏写的射线端点与 `ray` 元素；校验器接受不带前缀的 `O`/`OM`/`AOB`、端点存在的 `ray_XY/seg_XY`、`@check` 的 `let a=1, b=2` 逗号写法、`expect BOC=AOB-AOC`（结论变量=算式，右边为纯数字仍报错）；④ `solvePrompt` 新增多小问硬性要求（列出所有小问、必须全部作答、answer 写全、绝不能只答第一问）；⑤ 实测流程：Ollama 自动连接拉取 7 个模型 → 预载到 GPU（8s）→ 上传自绘「∠AOB=90°、OC 在内、∠AOC=30° 求 ∠BOC」题图 → 识图 33s → 重绘图含 90° 与 A/B/C → 讲解 18s 通过本地校验 → 3 步推导得出 60° → 思路卡依据仅显示条件原文 + ∠AOB/∠AOC/∠COB，图纸证据蓝色高亮/其余变暗 → 「看原图」原图叠加正常 → 刷新后配置与历史仍在；⑥ 多小问压轴照片（微信图片_20261220161534…）本地 8b 识图/长题仍不稳定（可能漏子问条件或只答第一问），属本地小模型能力边界。自测新增 4 项（Ollama 原生请求/响应/图片格式 + 补全射线 + 逗号/expect 容错），E2E 78（E2E 用 `E2E_PORT=9444` 避开被占用的 9333）。
+27. **画图引擎与识图逻辑优化（逐图重绘计划 `layout.figures`）**：原问题——照片里 图1/图2/备用图 三张图被识图估读的坐标/连线带偏（射线横穿、点跑位、图片标题叠在图上、备用图混进图2）。新增 `FigurePanelPlan`（caption/points/vertex/baseline/baselineKind/rays）与 `relayoutByPlans()`：图例构型为「基线点 + 公共顶点射线」时完全忽略估读坐标与旧元素，按图分配槽位、基线水平、射线顺序与角度约束（angles/rightAngles/bisectors/angleRatios）由 Kaczmarz 求间隙后精确摆放（图2：ON 0°、OB 60°、OA 90°、OM 180°，∠AON=90°、∠AOB=30° 自动直角记号；图1：PT 25°、PS 77.5°、PR 130°，PS 精确平分 ∠RPT；备用图仅 M-O-N 线段）；支持不同图例重名点（图2 与 备用图 的 M/O/N 重复，后出现者内部 id 加 `_2` 但标签仍显示原字母）、`FigurePoint.hidden` 辅助定位点（用于只过 P 的无限基线，不画点不标字）、`备用图` 纳入多图标题识别、图名放到字母标签下方 86px；P1 识图提示词新增 `layout.figures` 输出规范（每张印刷图一条、从左到右、baseline 从左到右、rays 从右到左、不编造图上没画的动射线、复杂图不硬套）。实测原三图照片：Ollama 识图 118s 输出 3 条 figures，重绘后 DOM 坐标：line through P (52..387,510) + PT(387,417)/PS(217,300)/PR(10,356)、M(397)-O(500)-N(603) + OA(500,299)/OB(622,299)、备用图 M(709)-O(813)-N(916)，图名 图1/图2/备用图 位于 y=596（标签 y=546 下方 50px）。自测新增 `[16]` 10 项（总 211），E2E 78。
 
 — 完 —
