@@ -231,7 +231,7 @@ export async function chat(o: ChatOpts): Promise<ChatResult> {
     });
     let hint = '厂商返回了空内容，请重试或换一个模型。';
     if (reasoningLen > 0) {
-      hint = `模型只返回了思考过程，没有给出最终回答${finishReason === 'length' ? '（输出 token 已用完）' : ''}。这是推理/思考模型的常见问题：请换一个非思考的识图/推理模型，或在厂商控制台关闭思考模式后重试。`;
+      hint = `模型只返回了思考过程，没有给出最终回答${finishReason === 'length' ? '（输出 token 已用完）' : ''}。这是思考模型的常见问题：输出上限同时限制“思考过程 + 最终回答”（如 DeepSeek 的 max_tokens、MiMo 的 max_completion_tokens），思考太长就会把额度耗光。请重试、换一个非思考模型，或调大该厂商的输出上限。`;
     } else if (finishReason === 'length' || finishReason === 'max_tokens') {
       hint = '厂商返回了空内容：输出 token 达到上限（finish_reason=length）。请重试或换一个模型。';
     } else if (finishReason === 'content_filter' || finishReason === 'refusal') {

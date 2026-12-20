@@ -21,6 +21,7 @@
       "id": "deepseek", "displayName": "DeepSeek", "protocol": "openai",
       "baseUrl": "https://api.deepseek.com/v1", "modelsEndpoint": "/models",
       "consoleUrl": "https://platform.deepseek.com/",
+      "solveMaxTokens": 65536,
       "thinking": {
         "low": { "thinking": { "type": "enabled" }, "reasoning_effort": "low" },
         "default": { "thinking": { "type": "disabled" } }

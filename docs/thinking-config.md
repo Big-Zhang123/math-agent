@@ -36,7 +36,7 @@
 
 > 输出长度字段：MiMo、MiniMax、OpenAI 使用 `max_completion_tokens`（`providers.json` 的 `maxTokensField`），其余 OpenAI 兼容厂商与 Anthropic 使用 `max_tokens`。MiMo 的 `max_completion_tokens` 同时限制思考+回答，若设置过小会出现 `finish_reason=length` 且 `content` 为空。
 >
-> 输出额度：识图（`recognize`）与探测（`probeText`）按各自固定值发送；讲解/修复（`solveProblem`）使用 `ProviderDef.solveMaxTokens`（缺省 8192，MiMo=32768、OpenAI=16384）。MiMo V2.6 的 `max_completion_tokens` 默认 131072，识图关闭思考时 8192 足够，讲解开启思考时 32768 可容纳思考过程 + 1–3 份解法 JSON；若仍出现 `finish_reason=length` 且无最终回答，可在 `providers.json` 继续调大 `solveMaxTokens`。
+> 输出额度：识图（`recognize`）与探测（`probeText`）按各自固定值发送；讲解/修复（`solveProblem`）使用 `ProviderDef.solveMaxTokens`（缺省 8192，**DeepSeek=65536**、MiMo=32768、OpenAI=16384）。**DeepSeek 的 `max_tokens` 同时限制思维链 + 最终回答**（官方默认：非思考 8K、思考 64K）；之前讲解显式传 8192，思考过程把额度吃光，出现 `finish_reason=length` 且 `content` 为空；改为 65536（等于思考默认 64K）。MiMo V2.6 的 `max_completion_tokens` 默认 131072，识图关闭思考时 8192 足够，讲解开启思考时 32768 可容纳思考过程 + 1–3 份解法 JSON；若仍出现 `finish_reason=length` 且无最终回答，可在 `providers.json` 继续调大 `solveMaxTokens`。
 
 ## 3. 请求体合并示例
 
