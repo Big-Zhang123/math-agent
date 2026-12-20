@@ -241,12 +241,14 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
       { role: 'system', content: SYSTEM_PROMPT + '\n\n' + knowledgeBlock(allowed) },
       { role: 'user', content: userContent + '\n\n' + solvePrompt(problem.system, allowed, problem.hasFigure) },
     ],
-    maxTokens: 8192, temperature: 0.3, signal, timeoutMs: 180000, thinking: 'low',
+    maxTokens: 8192, temperature: 0.3, signal, timeoutMs: 300000, thinking: 'low',
   });
   if (!r.ok) return { ok: false, error: r.error };
   const data = extractJson<{ system?: SystemKind; solutions?: SolutionDraft[] }>(r.text);
   if (!data || !Array.isArray(data.solutions) || !data.solutions.length) {
-    return { ok: false, error: { code: 'PARSE', message: 'no solutions json', hint: '模型返回的不是约定的 JSON，请重试。' }, raw: r.text };
+    const snip = r.text.replace(/\s+/g, ' ').trim().slice(0, 160) || '(空)';
+    console.warn('[math-agent] 讲解返回不是约定 JSON', { model, length: r.text.length, head: r.text.slice(0, 400), tail: r.text.slice(-300) });
+    return { ok: false, error: { code: 'PARSE', message: 'no solutions json', hint: `模型返回的不是约定的 JSON（共 ${r.text.length} 字，开头：${snip}）。可能是输出过长被截断，或模型没有按格式输出；请重试，或换一个更强的推理模型/厂商。` }, raw: r.text };
   }
   const system = problem.system;
   const out: SolvedScript[] = [];
@@ -268,7 +270,7 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
           { role: 'assistant', content: md },
           { role: 'user', content: repairPrompt(errs) + '\n\n只输出修正后的 MathScript-MD 脚本。' },
         ],
-        maxTokens: 8192, temperature: 0.1, signal, timeoutMs: 180000, thinking: 'low',
+        maxTokens: 8192, temperature: 0.1, signal, timeoutMs: 300000, thinking: 'low',
       });
       if (!rep.ok) break;
       md = stripFence(rep.text);

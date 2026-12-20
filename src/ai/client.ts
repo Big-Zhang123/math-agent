@@ -85,6 +85,31 @@ function shortJson(v: unknown, max = 300): string {
   try { return JSON.stringify(v).slice(0, max); } catch { return String(v).slice(0, max); }
 }
 
+/** 少数厂商/网关无视 stream:false，仍以 SSE（data: {...}）返回；把分片拼成与普通响应相同的结构。 */
+function parseSseBody(raw: string): any | null {
+  let content = '', reasoning = '', finish: string | undefined, usage: any, seen = false;
+  for (const line of raw.split(/\r?\n/)) {
+    const m = /^data:\s?(.*)$/.exec(line.trim());
+    if (!m) continue;
+    const payload = m[1].trim();
+    if (!payload || payload === '[DONE]') continue;
+    try {
+      const j = JSON.parse(payload);
+      if (j?.error) return { error: j.error };
+      seen = true;
+      const c = j.choices?.[0];
+      const d = c?.delta ?? c?.message ?? {};
+      if (typeof d.content === 'string') content += d.content;
+      else if (Array.isArray(d.content)) content += d.content.map((p: { text?: string } | string) => typeof p === 'string' ? p : (p?.text ?? '')).join('');
+      if (typeof d.reasoning_content === 'string') reasoning += d.reasoning_content;
+      if (c?.finish_reason) finish = c.finish_reason;
+      if (j.usage) usage = j.usage;
+    } catch { /* 跳过坏分片 */ }
+  }
+  if (!seen) return null;
+  return { choices: [{ message: { role: 'assistant', content, reasoning_content: reasoning }, finish_reason: finish }], usage };
+}
+
 export async function chat(o: ChatOpts): Promise<ChatResult> {
   const base = (o.baseUrl || o.provider.baseUrl).replace(/\/+$/, '');
   const url = o.provider.protocol === 'anthropic' ? `${base}/messages` : `${base}/chat/completions`;
@@ -128,13 +153,38 @@ export async function chat(o: ChatOpts): Promise<ChatResult> {
       console.warn('[math-agent] AI 请求失败', { provider: o.provider.id, model: o.model, status: res.status, detail: detail.slice(0, 200) });
       return { ok: false, text: '', error: e };
     }
+    const t0 = performance.now();
+    const contentType = res.headers.get('content-type') ?? '';
     let rawBody = '';
-    try { rawBody = await res.text(); } catch { /* ignore */ }
+    try { rawBody = await res.text(); }
+    catch (e) {
+      // 读取响应体时失败（超时/被取消/连接中断）：不能吞掉，否则会被误报成“不是合法 JSON”
+      const ce = classifyError(e);
+      if (ce.code === 'CORS') ce.hint = '读取厂商响应时网络中断（可能响应过大、连接超时或不稳定）。请重试或换一家厂商。';
+      console.warn('[math-agent] 读取响应体失败', { provider: o.provider.id, model: o.model, status: res.status, code: ce.code, message: ce.message });
+      return { ok: false, text: '', error: ce };
+    }
+    const cleanedBody = rawBody.replace(/^\uFEFF/, '');
     let data: any;
-    try { data = JSON.parse(rawBody); }
+    try { data = JSON.parse(cleanedBody); }
     catch {
-      console.warn('[math-agent] 厂商返回的不是 JSON', { provider: o.provider.id, model: o.model, status: res.status, snippet: rawBody.slice(0, 200) });
-      return { ok: false, text: '', error: { code: 'PARSE', message: 'response is not json', hint: '厂商返回的不是合法 JSON（可能 Base URL 写错，或接口不兼容）。请检查 Base URL 或换一家厂商。' } };
+      // 有的网关/厂商无视 stream:false 仍返回 SSE，先尝试按 SSE 组装
+      const sse = (/text\/event-stream/i.test(contentType) || /^\s*data:/.test(cleanedBody)) ? parseSseBody(cleanedBody) : null;
+      if (sse) {
+        data = sse;
+        console.info('[math-agent] 厂商返回了 SSE 流，已自动组装为完整响应', { provider: o.provider.id, model: o.model, bytes: rawBody.length, ms: Math.round(performance.now() - t0) });
+      } else {
+        const snippet = cleanedBody.replace(/\s+/g, ' ').trim().slice(0, 160) || '(空响应体)';
+        console.warn('[math-agent] 厂商返回的不是 JSON', { provider: o.provider.id, model: o.model, url, status: res.status, contentType, bytes: rawBody.length, ms: Math.round(performance.now() - t0), snippet: cleanedBody.slice(0, 400) });
+        return {
+          ok: false, text: '',
+          error: {
+            code: 'PARSE',
+            message: `response is not json (HTTP ${res.status}${contentType ? ', ' + contentType : ''}, ${rawBody.length} bytes)`,
+            hint: `厂商返回的不是合法 JSON（HTTP ${res.status}，${contentType || '无 Content-Type'}，${rawBody.length} 字节）：${snippet}。可能 Base URL 写错、被网关/代理拦截，或接口不兼容；请检查 Base URL 或换一家厂商。`,
+          },
+        };
+      }
     }
     // 少数厂商/中转会在 HTTP 200 的响应体里放 error 字段，这里也当成失败处理
     if (data?.error) {

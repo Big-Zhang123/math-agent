@@ -286,9 +286,35 @@ console.log('\n[9] AI 响应解析与空内容诊断（mock fetch）');
     globalThis.fetch = mock({ choices: [] }) as never;
     const r7 = await ask();
     check('没有 choices：提示核对模型与 Base URL', !r7.ok && r7.error?.hint.includes('没有 choices') && r7.error.hint.includes('Base URL'), r7.error?.hint);
-    globalThis.fetch = (async () => new Response('<html>oops</html>', { status: 200 })) as never;
+    globalThis.fetch = (async () => new Response('<html>oops</html>', { status: 200, headers: { 'content-type': 'text/html' } })) as never;
     const r8 = await ask();
-    check('非 JSON 响应：提示检查 Base URL', !r8.ok && r8.error?.code === 'PARSE' && r8.error.hint.includes('Base URL'), r8.error?.hint);
+    check('非 JSON 响应：提示检查 Base URL，并带 HTTP 状态、Content-Type 与返回开头片段', !r8.ok && r8.error?.code === 'PARSE' && r8.error.hint.includes('Base URL') && r8.error.hint.includes('HTTP 200') && r8.error.hint.includes('text/html') && r8.error.hint.includes('<html>oops</html>'), r8.error?.hint);
+    // 9.1a 响应体读取中途超时：必须报 TIMEOUT，不能误报成“不是合法 JSON”
+    globalThis.fetch = (async () => ({
+      ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); },
+    })) as never;
+    const r9a = await ask();
+    check('读取响应体超时：报 TIMEOUT 而不是“不是合法 JSON”', !r9a.ok && r9a.error?.code === 'TIMEOUT' && r9a.error.hint.includes('超时'), JSON.stringify(r9a.error));
+    // 9.1b 响应体读取中途连接断开：给网络中断提示
+    globalThis.fetch = (async () => ({
+      ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => { throw new TypeError('network error'); },
+    })) as never;
+    const r9b = await ask();
+    check('读取响应体断网：报网络中断而不是“不是合法 JSON”', !r9b.ok && r9b.error?.hint.includes('读取厂商响应时网络中断'), JSON.stringify(r9b.error));
+    // 9.1c 厂商无视 stream:false 返回 SSE：自动组装
+    const sseBody = 'data: {"choices":[{"delta":{"reasoning_content":"想"}}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"你"},"finish_reason":null}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"好"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}\n\n' +
+      'data: [DONE]\n\n';
+    globalThis.fetch = (async () => new Response(sseBody, { status: 200, headers: { 'content-type': 'text/event-stream' } })) as never;
+    const r9c = await ask();
+    check('SSE 流式响应自动组装为完整文本', r9c.ok && r9c.text === '你好' && r9c.usage?.output === 2, JSON.stringify(r9c));
+    // 9.1d SSE 里没有有效分片：仍按非 JSON 报错并带片段
+    globalThis.fetch = (async () => new Response('data: not-json\n\n', { status: 200, headers: { 'content-type': 'text/event-stream' } })) as never;
+    const r9d = await ask();
+    check('无效 SSE 分片：报非 JSON 并附返回片段', !r9d.ok && r9d.error?.code === 'PARSE' && r9d.error.hint.includes('not-json'), r9d.error?.hint);
   } finally {
     globalThis.fetch = origFetch; console.warn = origWarn; console.info = origInfo;
   }
