@@ -13,7 +13,8 @@ import { chat, preloadModel, ollamaRoot, listModels } from '../src/ai/client';
 import { isDesktopOS } from '../src/platform';
 import { relayoutFigureSpec, figureLayoutNotes, enrichFigureLayout, figureFormulaLines } from '../src/render/layout';
 import { expandFigureEvidence, figIdsForStep, ghostFigIds, ghostCondIds, evidenceLabel } from '../src/render/evidence';
-import type { ProviderDef } from '../src/contracts';
+import { computePanelShifts, expandedPanelBoxes, boxesOverlap, makePanelOfPoint, nearestPanel } from '../src/render/panels';
+import type { MotionSpec, ProviderDef } from '../src/contracts';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -575,6 +576,51 @@ console.log('\n[13] 图纸/题干证据联动：角与线段亮/暗两态、思�
   const badGhost = parseScript(badGhostMd);
   const badV = verifyScript(badGhost, DEMO_PROBLEM, { allowedIds: new Set(allowedKnowledge('2026-12-20', 2020).map(e => e.id)), sceneIds: sceneIdsFor(DEMO_PROBLEM.figureSpec), system: 'angle' });
   check('校验器：@ghost 的 fig=/cond= 引用不存在的图元/条件会报错', badV.issues.some(i => i.code === 'E_GHOST_FIG') && badV.issues.some(i => i.code === 'E_GHOST_COND'), JSON.stringify(badV.issues.map(i => i.code)));
+}
+
+console.log('\n[14] 动态多图例防重叠：把运动轨迹（含转到平角）算进占地并拉开图例间距');
+{
+  const P = (id: string, x: number, y: number) => ({ id, x, y, label: id, source: 'printed' as const });
+  const R = (from: string, through: string) => ({ type: 'ray' as const, from, through, source: 'printed' as const });
+  // 图1 在左（O/A/B），图2 在右（P/M/N）；动点 C 绕 P 以半径 380 旋转 0..180°（会转到平角，扫到图1 的位置）
+  const two = {
+    points: [P('O', 0.10, 0.72), P('A', 0.30, 0.72), P('B', 0.16, 0.50), P('P', 0.62, 0.72), P('M', 0.70, 0.25), P('N', 0.92, 0.72)],
+    elements: [R('O', 'A'), R('O', 'B'), R('P', 'M'), R('P', 'N')],
+    texts: ['图1', '图2'],
+  };
+  const twoScene = sceneFromSpec(two);
+  check('双图例场景：scene.panels 拆成 图1（左）/ 图2（右）', twoScene.panels?.length === 2 && twoScene.panels[0].caption === '图1' && twoScene.panels[1].caption === '图2', JSON.stringify(twoScene.panels?.map(p => p.caption)));
+  const motion: MotionSpec = {
+    time: { min: 0, max: 1, step: 0.02, unit: 's', line: 1 }, params: {},
+    points: [{ id: 'C', x: '620 + 380*cos(180*t)', y: '547 - 380*sin(180*t)', label: 'C', line: 1 }],
+    segments: [{ id: 'PC', from: 'P', to: 'C', line: 1 }],
+    angles: [{ id: 'NPC', at: 'P', from: 'N', to: 'C', line: 1 }],
+  };
+  const trail = motionTrail(motion, 72);
+  const trailMinX = Math.min(...trail.map(p => p.x)), trailMaxX = Math.max(...trail.map(p => p.x));
+  check('运动轨迹采样覆盖整段旋转：从右侧 N 方向转到左侧（平角）', trailMinX < 250 && trailMaxX > 990, JSON.stringify({ trailMinX, trailMaxX, n: trail.length }));
+  const { boxes, movingIndex } = expandedPanelBoxes(twoScene.panels!, trail, motion);
+  check('运动归属判定：动点 C 绕 P 旋转 → 归属图2（P/M/N 所在图例），且图2占地包含运动轨迹', movingIndex === 1 && boxes[1].x0 <= trailMinX - 100 && boxes[1].x1 >= trailMaxX + 100, JSON.stringify({ movingIndex, b1: boxes[1], trailMinX }));
+  const layout = computePanelShifts(twoScene.panels, trail, motion);
+  check('原始位置下运动轨迹会压到图1（检测到冲突）', layout.moved && layout.dx[0] === 0 && layout.dx[1] > 200, JSON.stringify({ dx: layout.dx, movingIndex: layout.movingIndex }));
+  const movedBoxes = boxes.map((b, i) => ({ x0: b.x0 + layout.dx[i], y0: b.y0 + layout.dy[i], x1: b.x1 + layout.dx[i], y1: b.y1 + layout.dy[i] }));
+  check('拉开后图1 与图2 的占地范围（含运动轨迹）互不重叠，且留出明显间距', !boxesOverlap(movedBoxes[0], movedBoxes[1], 0) && movedBoxes[1].x0 - movedBoxes[0].x1 >= 30, JSON.stringify({ b0: movedBoxes[0], b1: movedBoxes[1], gap: movedBoxes[1].x0 - movedBoxes[0].x1 }));
+  const sampleAt = (t: number) => { const env = motionEnv(motion, t); return { x: evalFormula(motion.points[0].x, env) + layout.dx[layout.movingIndex], y: evalFormula(motion.points[0].y, env) + layout.dy[layout.movingIndex] }; };
+  const straight = sampleAt(1); // t=1 → 180°，平角位置：C 转到 P 左侧
+  check('转到平角（t=1）时动点 C 平移后仍在图2 自己的占地范围内，没有进入图1 区域', straight.x >= movedBoxes[1].x0 && straight.x <= movedBoxes[1].x1 && !(straight.x >= movedBoxes[0].x0 && straight.x <= movedBoxes[0].x1), JSON.stringify({ straight, b0: movedBoxes[0], b1: movedBoxes[1] }));
+  // 非动态双图：不移动，保持原布局
+  const staticLayout = computePanelShifts(twoScene.panels, [], null);
+  check('非动态题（没有 motion）：图例间距保持原样，不移动', !staticLayout.moved && staticLayout.dx.every(x => x === 0) && staticLayout.dy.every(y => y === 0));
+  // 动态但只有一个图例：无需避让
+  const onePanelSpec = { points: [P('O', 0.3, 0.72), P('A', 0.8, 0.72), P('B', 0.3, 0.25)], elements: [R('O', 'A'), R('O', 'B')] };
+  const oneScene = sceneFromSpec(onePanelSpec);
+  const oneLayout = computePanelShifts(oneScene.panels, trail, motion);
+  check('单图例动态题：不触发多图避让，不平移', !oneLayout.moved && oneLayout.dx.length === 0);
+  // 工具函数
+  const ofPoint = makePanelOfPoint(twoScene.panels);
+  check('点归属图例：P 在图2、O 在图1；nearestPanel 能把图外标签归到最近的图例', ofPoint('P') === 1 && ofPoint('O') === 0 && nearestPanel(twoScene.panels, 950, 700) === 1 && nearestPanel(twoScene.panels, 60, 400) === 0);
+  // 图名随平移后的图例移动：平移量足够让「图2」的图名也离开图1 占地
+  check('图例平移量一致作用于图内点/射线/弧与运动层（同一 dx/dy）', layout.dx[1] === layout.dx[layout.movingIndex] && layout.dy.every(y => y === 0));
 }
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

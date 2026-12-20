@@ -5,6 +5,7 @@ import {
 } from '../render/scene';
 import { evalMotion, motionTrail } from '../render/motion';
 import { expandFigureEvidence } from '../render/evidence';
+import { computePanelShifts, makePanelOfPoint, nearestPanel, shiftedBoxes } from '../render/panels';
 
 interface Props {
   spec?: FigureSpec | null;
@@ -30,8 +31,9 @@ function parseRayTok(tok: string): { v: string; p: string } | null {
   return null;
 }
 
-function GhostLayer({ scene, card }: { scene: Scene; card: GhostCard }) {
+function GhostLayer({ scene, card, tf }: { scene: Scene; card: GhostCard; tf?: (names: Array<string | undefined | null>) => string | undefined }) {
   const els: any[] = [];
+  const tr = (names: Array<string | undefined | null>) => (tf ? tf(names) : undefined);
   card.ops.forEach((raw, i) => {
     const tokens = raw.match(/"[^"]*"|\S+/g) ?? [];
     const op = tokens[0]; const label = (raw.match(/"([^"]*)"/) ?? [])[1];
@@ -43,7 +45,7 @@ function GhostLayer({ scene, card }: { scene: Scene; card: GhostCard }) {
       if (o && pa && pb) {
         const r = 112 + i * 28; // 同卡多张弧错开半径，避免叠在一起
         const a1 = Math.atan2(pa.y - o.y, pa.x - o.x), a2 = Math.atan2(pb.y - o.y, pb.x - o.x);
-        els.push(<g key={key} class="ghost-el">
+        els.push(<g key={key} class="ghost-el" transform={tr([ra.v, ra.p, rb.p])}>
           <path d={arcPath(o, a1, a2, r)} class="ghost-arc" />
           {label && <text x={o.x + Math.cos((a1 + a2) / 2) * (r + 22)} y={o.y + Math.sin((a1 + a2) / 2) * (r + 22)} class="ghost-label" text-anchor="middle">{label}</text>}
         </g>);
@@ -58,19 +60,20 @@ function GhostLayer({ scene, card }: { scene: Scene; card: GhostCard }) {
       if (o && A && B) {
         const a1 = Math.atan2(A.y - o.y, A.x - o.x), a2 = Math.atan2(B.y - o.y, B.x - o.x);
         const r = 136;
+        const trS = tr([v, pa, pb]);
         for (let k = 1; k < n; k++) {
           const ang = a1 + (a2 - a1) * k / n;
-          els.push(<line key={`${key}-${k}`} x1={o.x} y1={o.y} x2={o.x + Math.cos(ang) * 178} y2={o.y + Math.sin(ang) * 178} class="ghost-ray" />);
+          els.push(<line key={`${key}-${k}`} transform={trS} x1={o.x} y1={o.y} x2={o.x + Math.cos(ang) * 178} y2={o.y + Math.sin(ang) * 178} class="ghost-ray" />);
         }
-        els.push(<path key={`${key}-a`} d={arcPath(o, a1, a2, r)} class="ghost-arc thin" />);
-        els.push(<text key={`${key}-t`} x={o.x + Math.cos((a1 + a2) / 2) * (r + 26)} y={o.y + Math.sin((a1 + a2) / 2) * (r + 26)} class="ghost-label" text-anchor="middle">{n === 2 ? '两半' : `${n} 份`}</text>);
+        els.push(<path key={`${key}-a`} transform={trS} d={arcPath(o, a1, a2, r)} class="ghost-arc thin" />);
+        els.push(<text key={`${key}-t`} transform={trS} x={o.x + Math.cos((a1 + a2) / 2) * (r + 26)} y={o.y + Math.sin((a1 + a2) / 2) * (r + 26)} class="ghost-label" text-anchor="middle">{n === 2 ? '两半' : `${n} 份`}</text>);
       }
     } else if (op === 'arrow' && tokens[1]) {
       const [a, b] = tokens[1].split('>');
       const pa = scene.pos[a ?? ''], pb = scene.pos[b ?? ''];
       if (pa && pb) {
         const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2 - 26;
-        els.push(<g key={key} class="ghost-el">
+        els.push(<g key={key} class="ghost-el" transform={tr([a, b])}>
           <line x1={pa.x} y1={pa.y} x2={pb.x} y2={pb.y} class="ghost-arrow" marker-end="url(#ghost-arrowhead)" />
           {label && <text x={mx} y={my} class="ghost-label" text-anchor="middle">{label}</text>}
         </g>);
@@ -82,7 +85,7 @@ function GhostLayer({ scene, card }: { scene: Scene; card: GhostCard }) {
         const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2 + 34;
         const dx = pb.x - pa.x, dy = pb.y - pa.y, len = Math.hypot(dx, dy) || 1;
         const nx = -dy / len * 16, ny = dx / len * 16;
-        els.push(<g key={key} class="ghost-el">
+        els.push(<g key={key} class="ghost-el" transform={tr([a, b])}>
           <path d={`M ${pa.x} ${pa.y} q ${dx * 0.25 + nx} ${dy * 0.25 + ny} ${dx * 0.5} ${dy * 0.5} q ${dx * 0.25 - nx} ${dy * 0.25 - ny} ${dx * 0.5} ${dy * 0.5}`} class="ghost-arc" fill="none" />
           {label && <text x={mx} y={my + (ny > 0 ? 14 : -6)} class="ghost-label" text-anchor="middle">{label}</text>}
         </g>);
@@ -90,10 +93,10 @@ function GhostLayer({ scene, card }: { scene: Scene; card: GhostCard }) {
     } else if (op === 'move' && tokens[1]) {
       const [a, b] = tokens[1].split('->');
       const pa = scene.pos[a?.trim() ?? ''], pb = scene.pos[(b ?? '').trim()];
-      if (pa && pb) els.push(<g key={key} class="ghost-el"><line x1={pa.x} y1={pa.y} x2={pb.x} y2={pb.y} class="ghost-arrow dashed" marker-end="url(#ghost-arrowhead)" />{label && <text x={(pa.x + pb.x) / 2} y={(pa.y + pb.y) / 2 - 12} class="ghost-label" text-anchor="middle">{label}</text>}</g>);
+      if (pa && pb) els.push(<g key={key} class="ghost-el" transform={tr([a, b])}><line x1={pa.x} y1={pa.y} x2={pb.x} y2={pb.y} class="ghost-arrow dashed" marker-end="url(#ghost-arrowhead)" />{label && <text x={(pa.x + pb.x) / 2} y={(pa.y + pb.y) / 2 - 12} class="ghost-label" text-anchor="middle">{label}</text>}</g>);
     } else if (op === 'tag') {
       const at = /at=([\d.]+),([\d.]+)/.exec(raw);
-      if (at && label) els.push(<text key={key} x={Number(at[1]) * scene.width} y={Number(at[2]) * scene.height} class="ghost-label big" text-anchor="middle">{label}</text>);
+      if (at && label) els.push(<text key={key} transform={tr([])} x={Number(at[1]) * scene.width} y={Number(at[2]) * scene.height} class="ghost-label big" text-anchor="middle">{label}</text>);
     }
   });
   return <g class="ghost-layer">{els}</g>;
@@ -122,19 +125,63 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
     const k = angleKeyFromId(id);
     return (k && colors[k]) || fallback;
   };
+  // 动态多图例防重叠：把运动轨迹（含转到平角的位置）算进它所属图例的占地，再把图例横向拉开
+  const trailAll = useMemo(() => (motion ? motionTrail(motion, 72) : []), [motion]);
+  const panelLayout = useMemo(() => computePanelShifts(scene.panels, trailAll, motion), [scene, trailAll, motion]);
+  const panelOfPoint = useMemo(() => makePanelOfPoint(scene.panels), [scene]);
+  const shiftOfPanel = (idx: number): [number, number] => (idx >= 0 && panelLayout.dx[idx] !== undefined ? [panelLayout.dx[idx] || 0, panelLayout.dy[idx] || 0] : [0, 0]);
+  const shiftForNames = (names: Array<string | undefined | null>): [number, number] => {
+    for (const n of names) {
+      if (!n) continue;
+      const idx = panelOfPoint(String(n).replace(/^(fig:|pt_)/, ''));
+      if (idx >= 0) return shiftOfPanel(idx);
+    }
+    if (motion && panelLayout.movingIndex >= 0) return shiftOfPanel(panelLayout.movingIndex);
+    return [0, 0];
+  };
+  const tf = (names: Array<string | undefined | null>): string | undefined => {
+    const [dx, dy] = shiftForNames(names);
+    return dx || dy ? `translate(${dx} ${dy})` : undefined;
+  };
+  const anchorName = (id: string): string => {
+    const base = id.replace(/^fig:/, '');
+    let m: RegExpExecArray | null;
+    if ((m = /^arc_([A-Za-z])([A-Za-z])([A-Za-z])$/.exec(base))) return m[2];
+    if ((m = /^pt_([A-Za-z])$/.exec(base))) return m[1];
+    if ((m = /^(?:ray|seg)_([A-Za-z])([A-Za-z])$/.exec(base))) return m[1];
+    return base;
+  };
+  const tfAnchor = (id: string): string | undefined => tf([anchorName(id)]);
+  const shiftForText = (t: { text: string; x: number; y: number }): [number, number] => {
+    const ptIdx = panelOfPoint(t.text.trim());
+    if (ptIdx >= 0) return shiftOfPanel(ptIdx);
+    const near = nearestPanel(scene.panels, t.x, t.y);
+    return near >= 0 ? shiftOfPanel(near) : [0, 0];
+  };
+  const movingShift = panelLayout.movingIndex >= 0 ? shiftOfPanel(panelLayout.movingIndex) : [0, 0] as [number, number];
+  const movedCaptions = panelLayout.moved && scene.panels && panelLayout.expanded.length === scene.panels.length
+    ? shiftedBoxes(scene.panels, panelLayout.expanded, panelLayout.dx, panelLayout.dy) : null;
   // 紧贴图形内容的视野：避免“大框里画很小一团”，图与标注能占满画板
   const vb = useMemo(() => {
     const pts = scene.points;
     if (!pts.length) return { x: 0, y: 0, w: scene.width, h: scene.height };
-    const trail = motion ? motionTrail(motion) : [];
-    const xs = [...pts.map(p => p.x), ...trail.map(p => p.x)], ys = [...pts.map(p => p.y), ...trail.map(p => p.y)];
-    let x0 = Math.max(0, Math.min(...xs) - 150), x1 = Math.min(scene.width, Math.max(...xs) + 150);
-    let y0 = Math.max(0, Math.min(...ys) - 120), y1 = Math.min(scene.height, Math.max(...ys) + 120);
+    const xs: number[] = [], ys: number[] = [];
+    for (const p of pts) { const [dx, dy] = shiftForNames([p.name]); xs.push(p.x + dx); ys.push(p.y + dy); }
+    for (const t of trailAll) { const [dx, dy] = shiftForNames([]); xs.push(t.x + dx); ys.push(t.y + dy); }
+    const multiMoved = !!movedCaptions;
+    let x0 = Math.min(...xs) - 150, x1 = Math.max(...xs) + 150;
+    let y0 = Math.min(...ys) - 120, y1 = Math.max(...ys) + 120;
     const minW = 520, minH = 480;
-    if (x1 - x0 < minW) { const mid = (x0 + x1) / 2; x0 = Math.max(0, mid - minW / 2); x1 = Math.min(scene.width, x0 + minW); x0 = Math.max(0, x1 - minW); }
-    if (y1 - y0 < minH) { const mid = (y0 + y1) / 2; y0 = Math.max(0, mid - minH / 2); y1 = Math.min(scene.height, y0 + minH); y0 = Math.max(0, y1 - minH); }
+    if (!multiMoved) {
+      x0 = Math.max(0, x0); x1 = Math.min(scene.width, x1); y0 = Math.max(0, y0); y1 = Math.min(scene.height, y1);
+      if (x1 - x0 < minW) { const mid = (x0 + x1) / 2; x0 = Math.max(0, mid - minW / 2); x1 = Math.min(scene.width, x0 + minW); x0 = Math.max(0, x1 - minW); }
+      if (y1 - y0 < minH) { const mid = (y0 + y1) / 2; y0 = Math.max(0, mid - minH / 2); y1 = Math.min(scene.height, y0 + minH); y0 = Math.max(0, y1 - minH); }
+    } else {
+      if (x1 - x0 < minW) { const mid = (x0 + x1) / 2; x0 = mid - minW / 2; x1 = mid + minW / 2; }
+      if (y1 - y0 < minH) { const mid = (y0 + y1) / 2; y0 = mid - minH / 2; y1 = mid + minH / 2; }
+    }
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-  }, [scene, motion]);
+  }, [scene, trailAll, panelLayout, movedCaptions]);
 
   if (!spec || !scene.points.length) {
     return (
@@ -237,7 +284,7 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
           const isDerived = derivedIds.has(id);
           const color = isActive ? activeColor : isDerived ? derived : ink;
           return (
-            <g key={id} data-id={id} class={`fig-ray ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? DIM : 1}>
+            <g key={id} data-id={id} transform={tf([r.from])} class={`fig-ray ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? DIM : 1}>
               <line x1={r.a.x} y1={r.a.y} x2={r.b.x} y2={r.b.y} stroke={isActive ? 'rgba(37,99,235,0.18)' : 'transparent'} stroke-width={isActive ? 20 : 14} stroke-linecap="round" />
               <line x1={r.a.x} y1={r.a.y} x2={r.b.x} y2={r.b.y} stroke={color} stroke-width={isActive ? 4.2 : isDerived ? 2.6 : 2.2}
                 stroke-linecap="round" stroke-dasharray={isDerived ? '7 5' : undefined} />
@@ -257,7 +304,7 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
           const split = splitArcs.find(s => s.id === id);
           const ac = angleColor(id, given);
           return (
-            <g key={id} data-id={id} data-angle={angleKeyFromId(id) ?? undefined} class={`fig-arc-group ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? DIM : 1}>
+            <g key={id} data-id={id} data-angle={angleKeyFromId(id) ?? undefined} transform={tf([arc.at[1]])} class={`fig-arc-group ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? DIM : 1}>
               {renderArc(id, path, 'fig-arc angle-arc', ac, arc.marks, isActive, false, isDim)}
               {/* 角弧保留固定色；亮度/变暗由外层 group 与光晕控制 */}
               {split && [1, 2].slice(0, Math.max(0, split.into - 1)).map(k => (
@@ -284,13 +331,13 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
             const p1 = { x: po.x + u.x * s, y: po.y + u.y * s };
             const p2 = { x: po.x + (u.x + v.x) * s, y: po.y + (u.y + v.y) * s };
             const p3 = { x: po.x + v.x * s, y: po.y + v.y * s };
-            return <path key={m.id} data-id={m.id} class={`fig-mark ${onM ? 'is-active' : ''} ${dimM ? 'is-dim' : ''}`} opacity={dimM ? DIM : 1} d={`M ${p1.x} ${p1.y} L ${p2.x} ${p2.y} L ${p3.x} ${p3.y}`} fill="none" stroke={onM ? activeColor : given} stroke-width={onM ? 3.6 : 2.2} stroke-linejoin="round" />;
+            return <path key={m.id} data-id={m.id} transform={tf([O])} class={`fig-mark ${onM ? 'is-active' : ''} ${dimM ? 'is-dim' : ''}`} opacity={dimM ? DIM : 1} d={`M ${p1.x} ${p1.y} L ${p2.x} ${p2.y} L ${p3.x} ${p3.y}`} fill="none" stroke={onM ? activeColor : given} stroke-width={onM ? 3.6 : 2.2} stroke-linejoin="round" />;
           }
-          if (m.kind === 'equalTick') return <g key={m.id} class={dimM ? 'is-dim' : ''} opacity={dimM ? DIM : 1}>{tickMarks(m.refs[0]?.replace(/^seg_/, '') ?? '', 1, onM ? activeColor : given)}</g>;
+          if (m.kind === 'equalTick') return <g key={m.id} transform={tf([m.refs[0]?.replace(/^seg_/, '')[0]])} class={dimM ? 'is-dim' : ''} opacity={dimM ? DIM : 1}>{tickMarks(m.refs[0]?.replace(/^seg_/, '') ?? '', 1, onM ? activeColor : given)}</g>;
           if (m.kind === 'midpoint') {
             const p = scene.pos[m.refs[0]?.replace(/^pt_/, '') ?? ''];
             if (!p) return null;
-            return <circle key={m.id} class={dimM ? 'is-dim' : ''} opacity={dimM ? DIM : 1} cx={p.x} cy={p.y} r="5" fill="#fff" stroke={onM ? activeColor : given} stroke-width={onM ? 3.2 : 2.2} />;
+            return <circle key={m.id} transform={tf([m.refs[0]?.replace(/^pt_/, '')])} class={dimM ? 'is-dim' : ''} opacity={dimM ? DIM : 1} cx={p.x} cy={p.y} r="5" fill="#fff" stroke={onM ? activeColor : given} stroke-width={onM ? 3.2 : 2.2} />;
           }
           return null;
         })}
@@ -299,13 +346,13 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
         {ticks.map((t, i) => {
           const onT = isOn(`seg_${t.seg}`) || isOn(`tick_${t.seg}`);
           const dimT = focusMode && !onT;
-          return <g key={`tick-${i}`} class={dimT ? 'is-dim' : ''} opacity={dimT ? DIM : 1}>{tickMarks(t.seg, t.count, onT ? activeColor : t.derived ? derived : given)}</g>;
+          return <g key={`tick-${i}`} transform={tf([t.seg[0]])} class={dimT ? 'is-dim' : ''} opacity={dimT ? DIM : 1}>{tickMarks(t.seg, t.count, onT ? activeColor : t.derived ? derived : given)}</g>;
         })}
         {badges.map((b, i) => {
           const p = scene.pos[b.point]; if (!p) return null;
           const onB = isOn(`pt_${b.point}`);
           const dimB = focusMode && !onB;
-          return <circle key={`badge-${i}`} class={dimB ? 'is-dim' : ''} opacity={dimB ? DIM : 1} cx={p.x} cy={p.y} r="6" fill="#fff" stroke={onB ? activeColor : derived} stroke-width="2.4" />;
+          return <circle key={`badge-${i}`} transform={tf([b.point])} class={dimB ? 'is-dim' : ''} opacity={dimB ? DIM : 1} cx={p.x} cy={p.y} r="6" fill="#fff" stroke={onB ? activeColor : derived} stroke-width="2.4" />;
         })}
 
         {/* 点 */}
@@ -314,7 +361,7 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
           const isActive = isOn(p.id);
           const isDim = focusMode && !isActive;
           return (
-            <g key={p.id} data-id={p.id} class={`fig-point ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? 0.28 : 1}>
+            <g key={p.id} data-id={p.id} transform={tf([p.name])} class={`fig-point ${isActive ? 'is-active' : ''} ${isDim ? 'is-dim' : ''}`} opacity={isDim ? 0.28 : 1}>
               <circle cx={p.x} cy={p.y} r={isActive ? 6 : 4.2} fill={isActive ? activeColor : ink} />
               {pulse.has(p.id) && <circle cx={p.x} cy={p.y} r="14" fill="none" stroke={isActive ? activeColor : derived} stroke-width="2.2" class="pulse-ring" />}
             </g>
@@ -325,8 +372,9 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
         {scene.texts.map(t => {
           const onT = isOn(t.id);
           const dimT = focusMode && !onT;
+          const [tdx, tdy] = shiftForText(t);
           return (hidden.has(t.id) || motionPointIds.has(t.text.trim())) ? null : (
-            <text key={t.id} x={t.x} y={t.y} class={`fig-label ${onT ? 'is-active' : ''} ${dimT ? 'is-dim' : ''}`} opacity={dimT ? 0.28 : 1} fill={onT ? activeColor : ink}>{t.text}</text>
+            <text key={t.id} transform={tdx || tdy ? `translate(${tdx} ${tdy})` : undefined} x={t.x} y={t.y} class={`fig-label ${onT ? 'is-active' : ''} ${dimT ? 'is-dim' : ''}`} opacity={dimT ? 0.28 : 1} fill={onT ? activeColor : ink}>{t.text}</text>
           );
         })}
 
@@ -342,7 +390,7 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
           const onA = isOn(ea.id);
           const dimA = focusMode && !onA;
           return (
-            <g key={`xa-${i}`} class={`${ea.derived ? 'derived-group' : 'given-group'} ${onA ? 'is-active' : ''} ${dimA ? 'is-dim' : ''}`} opacity={dimA ? DIM : 1} data-angle={angleKeyFromId(ea.id) ?? undefined}>
+            <g key={`xa-${i}`} transform={tf([ea.names[1]])} class={`${ea.derived ? 'derived-group' : 'given-group'} ${onA ? 'is-active' : ''} ${dimA ? 'is-dim' : ''}`} opacity={dimA ? DIM : 1} data-angle={angleKeyFromId(ea.id) ?? undefined}>
               {renderArc(`xa-${i}`, path, 'fig-arc derived-arc angle-arc', ac, ea.marks, onA, ea.derived, dimA)}
               {ea.text && <text x={o.x + Math.cos(mid) * (base.radius + 56)} y={o.y + Math.sin(mid) * (base.radius + 56) + 6} text-anchor="middle" class="fig-value angle-value" fill={ac}>{ea.text}</text>}
             </g>
@@ -355,18 +403,18 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
           const ac = angleColor(lb.anchor, lb.derived ? derived : given);
           const onL = isOn(lb.anchor);
           const dimL = focusMode && !onL;
-          return <text key={`xl-${i}`} x={a.x + 20} y={a.y - 14} class={`fig-value angle-value ${onL ? 'is-active' : ''} ${dimL ? 'is-dim' : ''}`} opacity={dimL ? 0.22 : 1} fill={ac} text-anchor="middle" data-anchor={lb.anchor}>{lb.text}</text>;
+          return <text key={`xl-${i}`} transform={tfAnchor(lb.anchor)} x={a.x + 20} y={a.y - 14} class={`fig-value angle-value ${onL ? 'is-active' : ''} ${dimL ? 'is-dim' : ''}`} opacity={dimL ? 0.22 : 1} fill={ac} text-anchor="middle" data-anchor={lb.anchor}>{lb.text}</text>;
         })}
 
         {pulse.size > 0 && [...pulse].map(id => {
           const a = anchorOf(scene, id); if (!a) return null;
           const onP = isOn(id);
-          return <circle key={`p-${id}`} cx={a.x} cy={a.y} r={onP ? 26 : 22} fill="none" stroke={onP ? activeColor : angleColor(id, derived)} stroke-width={onP ? 3.2 : 2.6} class="pulse-ring" />;
+          return <circle key={`p-${id}`} transform={tfAnchor(id)} cx={a.x} cy={a.y} r={onP ? 26 : 22} fill="none" stroke={onP ? activeColor : angleColor(id, derived)} stroke-width={onP ? 3.2 : 2.6} class="pulse-ring" />;
         })}
 
         {/* 动态几何层（## 运动）：公式在 t 时刻算出的点 / 线段 / 角 */}
         {motionState && (
-          <g class="motion-layer">
+          <g class="motion-layer" transform={movingShift[0] || movingShift[1] ? `translate(${movingShift[0]} ${movingShift[1]})` : undefined}>
             {motionState.segments.map(sg => (
               <line key={`mseg-${sg.id}`} class="motion-seg" data-seg-id={sg.id}
                 x1={sg.a.x} y1={sg.a.y} x2={sg.b.x} y2={sg.b.y}
@@ -396,14 +444,16 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
         {/* 多图（图1 / 图2 …）：在各自图形下方标图名，互不混淆 */}
         {scene.panels && scene.panels.length > 1 && (
           <g class="panel-captions">
-            {scene.panels.map((p, i) => (
-              <text key={`cap-${i}`} x={(p.x0 + p.x1) / 2} y={Math.min(scene.height - 14, p.y1 + 46)} text-anchor="middle" class="fig-panel-caption">{p.caption}</text>
-            ))}
+            {scene.panels.map((p, i) => {
+              const cxm = (p.x0 + p.x1) / 2 + (panelLayout.dx[i] || 0);
+              const cym = movedCaptions ? movedCaptions[i].y1 + 46 : Math.min(scene.height - 14, p.y1 + 46);
+              return <text key={`cap-${i}`} x={cxm} y={cym} text-anchor="middle" class="fig-panel-caption">{p.caption}</text>;
+            })}
           </g>
         )}
 
         {/* 思路动画层 */}
-        {ghost && <GhostLayer scene={scene} card={ghost} />}
+        {ghost && <GhostLayer scene={scene} card={ghost} tf={tf} />}
       </svg>
     </div>
   );

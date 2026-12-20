@@ -1,7 +1,7 @@
 ﻿# 进度与续做指南（PROGRESS）
 
 > 最后更新：2026-12-20 ｜ 最初方案：`01-开发方案与可行性评估.md`（仅本地保留、不入库）｜ 交接文档：`HANDOVER.md`
-> 当前状态：**源码完成，单文件已构建并可互传；离线可验证的全部通过（自测 171/171、真实 Edge `file://` E2E 74/74）；唯一缺口是没有真实 API Key 时的真实模型调用链未实测。**
+> 当前状态：**源码完成，单文件已构建并可互传；离线可验证的全部通过（自测 181/181、真实 Edge `file://` E2E 74/74）；唯一缺口是没有真实 API Key 时的真实模型调用链未实测。**
 
 ---
 
@@ -9,7 +9,7 @@
 
 | 文件 | 说明 |
 |---|---|
-| `math-agent.html` | **发给同学/双击打开的就是它**（282,748 字节，约 276 kB；无任何 Key、无运行时 CDN） |
+| `math-agent.html` | **发给同学/双击打开的就是它**（286,580 字节，约 280 kB；无任何 Key、无运行时 CDN） |
 | `dist/index.html` | 同一内容的构建产物，由 `npm run build` 生成 |
 | `README.md` | 学生/家长使用说明 + 给开发者的目录与命令 |
 | `docs/providers-matrix.md` | 2026-12-20 开发机历史探测记录（不在界面显示、不用于限制随缘池或默认厂商） |
@@ -35,10 +35,11 @@
 - 首页极简（最新）：删除 hero 大标题/副标题、状态胶囊、示例区标题与说明段落、底部三条 note，以及顶栏品牌副标题；只保留：入口卡片（每张有标题 + ≤27 字说明：打开相机拍下题目 / 从相册里选一张题图 / 从文件夹里找题目照片 / 直接打字输入题目）、一行 ≤27 字拖拽提示「也可拖入图片，或按 Ctrl+V 粘贴」（手机不显示）、三个示例按钮（看示例题 / 看动态演示 / 看非数学题拦截）、未配置时的短提示「点这里选厂商并填自己的 Key」+「去选厂商」。`.home .capture-card small` 改为电脑/平板/手机都显示说明。首页现在没有任何与点击操作无关的文字。
 - 首页早期简化（已被上一条取代）：收成 780px 宽；hero 标题缩小；四个入口并成一排无边框的文字+图标格（手机 2×2）；示例区、提示文字改为细线分隔的轻量文字，不再是独立大卡片；状态胶囊去掉具体日期（只留「已学至 初一上」）。
 - **AI 响应解析与空内容诊断（`client.ts`）**：针对“识别失败：厂商返回了空内容”——`chat()` 先 `res.text()` 再 `JSON.parse`（非 JSON 时提示检查 Base URL 并 `console.warn` 响应片段）；HTTP 200 响应体带 `error` 也按厂商报错；兼容 `choices[0].text` / `output_text` / 数组 content / Anthropic thinking 长度；空内容时 `console.warn('[math-agent] 模型返回空内容', {provider, model, url, finishReason, usage, reasoningLen, messageKeys, responseKeys, choiceKeys, snippet})`，并按原因给出不同提示：只有 `reasoning_content`（思考模型/输出 token 用尽）、`finish_reason=length`、`content_filter/refusal`、无 `choices`（接口/模型不支持）、其他附带 finish_reason 与模型名；`console.info('[math-agent] AI 请求', {provider, model, url})` 与 HTTP 失败日志便于排查；`recognize` 的 `maxTokens` 4096→8192 并在 OCR 非 JSON 时打印响应片段；自测新增 `[9]` 8 项（总数 100）。
-- **图纸证据亮/暗两态 + 思路动画证据联动 + 图元公式**：`src/render/evidence.ts`；`Figure.tsx` 所有角/线段/射线/点/记号两态（关联蓝色高亮或固定角色光晕加粗，其余变暗）；`@ghost` 支持 `fig=`/`cond=` 并在播放思路卡时联动图纸与题干+「依据」标签；`enrichFigureLayout()` 从题干/条件文字补图例构型、`figureFormulaLines()` 列出图元公式（工程模式）；`solvePrompt` 与验证器同步更新；自测 `[13]` 18 项（总数 171），E2E 74。
-- **图例重绘 / 图例构型判定分类讨论**：`FigureSpec.layout`（`FigureLayout`）由 P1 识图提示词输出；`src/render/layout.ts` `relayoutFigureSpec()` 按图例构型（rayOrders 逆时针顺序、angles/rightAngles、bisectors、angleRatios、pointOrders、midpoints、lengths、lengthRatios）用 Kaczmarz 迭代投影重算精确坐标，在 `buildProblem()` 中自动执行（不直接粘贴照片估读坐标）；`figureLayoutNotes()` 生成【图例构型】注入 `solveProblem` 的用户消息；`solvePrompt` 新增分类讨论以图例构型为准的硬性要求；`docs/figure-layout.md`；自测 `[12]` 12 项（总数 171）。
-- **本机 Ollama 选项**：`src/platform.ts` `isDesktopOS()` 仅在 Windows/Linux/macOS 显示 `ollama` 厂商（`contracts.ts` 的 `ProviderDef` 新增 `desktopOnly/noKey/autoPreload/keepAlive`）；向导与设置选中 Ollama 自动填 `ollama` 占位 Key 与 `http://127.0.0.1:11434/v1` 并自动连接拉取模型；`client.ts` `preloadModel()` 调 `POST /api/generate {model, keep_alive:"10m"}` 预载 GPU，`recognize/solveProblem/probeText` 调用前自动预载；`ollama` 不在随缘池、不带 Authorization 时省略该头、保留 temperature；连不上本机给专用提示（启动 Ollama / `ollama pull` / `OLLAMA_ORIGINS=*`）；`modelFit.ts` 补充 gemma3/4、llama4、llama3.2-vision、llava、moondream 等本地视觉模型；自测 `[11]` 15 项（总数 171），E2E 74。
-- **思考模型讲解输出额度**：`ProviderDef.solveMaxTokens`（缺省 8192）写入 `providers.json`：DeepSeek=65536（`max_tokens` 同含思维链，官方思考默认 64K）、MiMo=32768、OpenAI=16384；`solveProblem` 首轮与修复回灌使用 `maxTokens: solveMaxTokens`，避免 MiMo 思考模型 `max_completion_tokens=8192` 被思考过程耗光（`finish_reason=length`、无最终回答）；自测 `[10]` 新增 1 项（总数 171）。
+- **动态多图例防重叠**：`src/render/panels.ts` 计算含运动轨迹（72 采样，覆盖平角等极端位置）的图例占地，冲突时横向拉开（空隙 ≥36px）；`Figure.tsx` 对图例内所有静态元素、思路动画、动态层、图名统一平移并自动取景；非动态/单图例不动；自测 `[14]` 10 项（总数 181），E2E 74。
+- **图纸证据亮/暗两态 + 思路动画证据联动 + 图元公式**：`src/render/evidence.ts`；`Figure.tsx` 所有角/线段/射线/点/记号两态（关联蓝色高亮或固定角色光晕加粗，其余变暗）；`@ghost` 支持 `fig=`/`cond=` 并在播放思路卡时联动图纸与题干+「依据」标签；`enrichFigureLayout()` 从题干/条件文字补图例构型、`figureFormulaLines()` 列出图元公式（工程模式）；`solvePrompt` 与验证器同步更新；自测 `[13]` 18 项（总数 181），E2E 74。
+- **图例重绘 / 图例构型判定分类讨论**：`FigureSpec.layout`（`FigureLayout`）由 P1 识图提示词输出；`src/render/layout.ts` `relayoutFigureSpec()` 按图例构型（rayOrders 逆时针顺序、angles/rightAngles、bisectors、angleRatios、pointOrders、midpoints、lengths、lengthRatios）用 Kaczmarz 迭代投影重算精确坐标，在 `buildProblem()` 中自动执行（不直接粘贴照片估读坐标）；`figureLayoutNotes()` 生成【图例构型】注入 `solveProblem` 的用户消息；`solvePrompt` 新增分类讨论以图例构型为准的硬性要求；`docs/figure-layout.md`；自测 `[12]` 12 项（总数 181）。
+- **本机 Ollama 选项**：`src/platform.ts` `isDesktopOS()` 仅在 Windows/Linux/macOS 显示 `ollama` 厂商（`contracts.ts` 的 `ProviderDef` 新增 `desktopOnly/noKey/autoPreload/keepAlive`）；向导与设置选中 Ollama 自动填 `ollama` 占位 Key 与 `http://127.0.0.1:11434/v1` 并自动连接拉取模型；`client.ts` `preloadModel()` 调 `POST /api/generate {model, keep_alive:"10m"}` 预载 GPU，`recognize/solveProblem/probeText` 调用前自动预载；`ollama` 不在随缘池、不带 Authorization 时省略该头、保留 temperature；连不上本机给专用提示（启动 Ollama / `ollama pull` / `OLLAMA_ORIGINS=*`）；`modelFit.ts` 补充 gemma3/4、llama4、llama3.2-vision、llava、moondream 等本地视觉模型；自测 `[11]` 15 项（总数 181），E2E 74。
+- **思考模型讲解输出额度**：`ProviderDef.solveMaxTokens`（缺省 8192）写入 `providers.json`：DeepSeek=65536（`max_tokens` 同含思维链，官方思考默认 64K）、MiMo=32768、OpenAI=16384；`solveProblem` 首轮与修复回灌使用 `maxTokens: solveMaxTokens`，避免 MiMo 思考模型 `max_completion_tokens=8192` 被思考过程耗光（`finish_reason=length`、无最终回答）；自测 `[10]` 新增 1 项（总数 181）。
 - **讲解失败“不是合法 JSON”误报修复**：`chat()` 的 `res.text()` 读取异常（超时/用户取消/连接中断）不再被 `catch { /* ignore */ }` 吞掉后误报 PARSE，分别返回 TIMEOUT/ABORT/网络中断提示；非 JSON 响应体的错误 hint 与控制台日志带 HTTP 状态、Content-Type、字节数、开头 160 字片段；新增 `parseSseBody` 兼容无视 `stream:false` 返回 SSE 的厂商/网关；`solveProblem` 首轮与修复超时 180000→300000；讲解返回非约定 JSON 时带字数与开头片段；自测 `[9]` 新增 5 项（总数 125）。
 - **多图（图1 / 图2）区分**：`sceneFromSpec` 对印刷点/图元/记号做并查集连通块划分；射线与直线改为按「所在连通块包围盒 + 96 像素外扩」裁剪（`clipRayToRect/clipLineToRect`），不再统一裁到整张画布——图1的射线 OC 不会一路画进图2；原 `图1/图2` 文本从 `scene.texts` 提取并去重，`scene.panels` 记录各图区域与图名，`Figure.tsx` 用 `.fig-panel-caption` 统一画在各图下方；P1 识图提示词新增多图规则（各图独立、不要把图1的点连到图2、图名写进 texts）。
 - **思考档位（low / default）**：`ProviderDef.thinking`（`low/default/rules`）写入 `providers.json`；`chat({thinking})` 通过 `thinkingFields()` 合并字段。`low`（讲解/修复回灌）= 按厂商文档开最低档思考；`default`（识图/探测）= **尽量不思考**：能关的显式关闭（Seed/DeepSeek/MiMo/混元 `thinking:{type:"disabled"}`、GLM 一般模型 disabled、千问 `enable_thinking:false`、Kimi K2.6 disabled、MiniMax M3 disabled），无法关闭的始终思考模型取最低档或 `{}`（GLM-5.3/5.4、Kimi K3/K2.7、MiniMax M4/M3.1-Flash、Grok 4.5+、OpenAI 推理模型、Gemini minimal）；预设厂商不再发送 `temperature`；`maxTokensField` 让 MiMo/MiniMax/OpenAI 使用 `max_completion_tokens`；`modelFit.ts` 把 MiMo V2.6、Kimi K3、Qwen3.5+/4、Seed 2.x、MiniMax M4、DeepSeek V4 等全模态思考模型归为「识图 + 推理」；规则覆盖 Kimi、xAI、OpenAI、Anthropic、GLM 各代模型；请求日志新增 `thinking` 与 `thinkFields`；完整参数表与来源见 `docs/thinking-config.md`；自测 `[10]` 17 项（总数 117）。
@@ -67,7 +68,7 @@
 
 - `npm run typecheck`：通过（`tsc --noEmit`，无输出）。
 - `npm run build`：成功，`dist/index.html` **250.79 kB / gzip 84.37 kB**。
-- `npm run pack`：生成 `math-agent.html`（282,748 字节）。
+- `npm run pack`：生成 `math-agent.html`（286,580 字节）。
 - 产物中不含形如 `sk-…` / `AIza…` 的 Key（正则扫描 0 命中）。
 
 ### 2. 本地自测 `npm test`（= `esbuild scripts/selftest.ts` + `node .tmp/selftest.mjs`）
