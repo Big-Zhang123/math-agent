@@ -2,7 +2,7 @@
 
 拍一张数学题（或选图 / 选文件夹 / 手动输入）→ 先判断**是不是数学题**（不是就拦下）→ 自动进「角度系统 / 线段系统 / 数理系统」→ 按**当前日期已学过的知识**分步讲解；几何题在画板上同步高亮条件，并在每一步动画标出推导出来的新结论。
 
-- 交付物：**`math-agent.html`**（项目根目录，约 240 kB，单个文件）。同学之间互传这个文件，双击用浏览器打开即可（`file://`），不需要安装、不需要服务器、不需要账号。
+- 交付物：**`math-agent.html`**（项目根目录，约 242 kB，单个文件）。同学之间互传这个文件，双击用浏览器打开即可（`file://`），不需要安装、不需要服务器、不需要账号。
 - 源码构建产物：`dist/index.html`（同一份内容）。重新生成：`npm run build && npm run pack`。
 - 这个仓库里**没有任何 API Key**，也不会把你的照片、Key 发给任何“站长服务器”——因为没有服务器。
 
@@ -64,7 +64,7 @@
   - 成功且有模型：按模型名分成三组并显示——**「识图 + 推理 · 支持本 Agent 全流程」**（支持图片输入的视觉/多模态模型，推荐）、**「仅文字推理 · 部分支持」**（可以当推理模型讲解，但不能读照片、不能当识图模型）、**「不支持当前 Agent」**（向量、语音、画图、视频、审核等非对话模型）；同时自动预选「识图模型」和「推理模型」，也可以点模型后面的「设为识图 / 设为推理」手动指定。如果列表里没有识别到视觉模型，会明确提示「拍照识别会失败」。
   - 失败：说明遇到的问题（例如跨域/网络、Key 无效或无权限、404 Base URL 不对、429 限速、超时、厂商不返回模型列表），并给出排查办法；只描述你这一次请求遇到的情况，不把它写成厂商的固定结论。仍可直接手填模型名。
   - 分类依据是模型名称的启发式规则（`src/ai/modelFit.ts`），最终以厂商文档和「测试连接」为准。
-- **思考档位（`providers.json` 的 `thinking`）**：讲解/修复请求（`solveProblem`、修复回灌）默认 `thinking: 'low'` → 按厂商文档显式开启最低档思考（如 `thinking:{type:"enabled"}+reasoning_effort:"low"`、千问 `enable_thinking+thinking_budget:1024`、Anthropic adaptive + `output_config.effort:"low"` 等）；识图 `recognize` 与探测 `probeText` 默认 `thinking: 'default'` → 不传任何思考字段，沿用模型默认。预设厂商配置了 `thinking` 时不再发送 `temperature`（思考模型常固定/不支持）。模型特例写在 `thinking.rules`（Kimi K2.6/K2.7/K3、GPT-4o/4.1、Grok-3、Claude 4.5 及更早）。完整表与文档来源见 `docs/thinking-config.md`。
+- **思考档位（`providers.json` 的 `thinking`）**：讲解/修复请求（`solveProblem`、修复回灌）默认 `thinking: 'low'` → 按厂商文档显式开启最低档思考（如 `thinking:{type:"enabled"}+reasoning_effort:"low"`、千问 `enable_thinking+thinking_budget:1024`、Anthropic adaptive + `output_config.effort:"low"` 等）；识图 `recognize` 与探测 `probeText` 默认 `thinking: 'default'` → 不传任何思考字段，沿用模型默认。预设厂商配置了 `thinking` 时不再发送 `temperature`（思考模型常固定/不支持）。模型特例写在 `thinking.rules`（Kimi K2.6/K2.7/K3、GPT-4o/4.1、Grok-3、Claude 4.5 及更早）。完整表与文档来源见 `docs/thinking-config.md`。MiMo V2.6、Kimi K3、Qwen3.5+/Qwen4、Seed 2.x、MiniMax M4、DeepSeek V4 等全模态思考模型在模型分类里归为「识图 + 推理」；MiMo / MiniMax / OpenAI 请求使用 `max_completion_tokens`（MiMo 若识图仍开着思考会把输出额度耗在思考上，所以识图默认 `thinking:{type:"disabled"}`）。
 - **识别模型与推理模型分开配置**：这个 Agent 先要识图模型「看图」把题目和图形读出来，再用推理模型做文字分步推导；两者可以是同一个支持识图的模型。`/models` 拉取失败或厂商不提供时可直接手填模型名（火山方舟常为接入点 ID `ep-…`）。
 - `docs/providers-matrix.md` 只是 2026-12-20 在开发机上用无效 Key 做的**历史探测记录**，不在界面显示，也不用于限制随缘池或默认厂商。
 - `file://` 的边界：本工具**不依赖任何运行时 CDN**，断网也能打开界面和看示例；真正解题需要能访问所选厂商。部分厂商不允许网页跨域（CORS）或对 `file://` 有限制，界面上的「测试连接」会当场验证；连不上就换一家或改 Base URL（比如自建/反代端点，但本项目不提供也不托管任何中继）。
@@ -110,7 +110,7 @@
 ├─ docs/thinking-config.md      # 各厂商思考档位（low/default）参数配置、模型特例与文档来源
 ├─ index.html / vite.config.ts / tsconfig.json / package.json
 ├─ scripts/
-│  ├─ selftest.ts               # 本地 Node 自测（112 项：知识日期、解析/原文、校验负例、复算、闸门 65 条、模型分类、几何精度与动态公式等）
+│  ├─ selftest.ts               # 本地 Node 自测（117 项：知识日期、解析/原文、校验负例、复算、闸门 65 条、模型分类、几何精度与动态公式等）
 │  ├─ pack.mjs                  # dist/index.html → math-agent.html
 │  ├─ e2e-edge.mjs              # 真实 Edge headless + CDP 端到端冒烟（file://，69 项）
 │  └─ e2e-seed.ts               # 生成历史记录种子（给 e2e 用）
@@ -149,7 +149,7 @@
 npm install            # 首次
 npm run dev            # 本地开发（Vite）
 npm run typecheck      # tsc --noEmit
-npm test               # 本地自测（112 项；含 65 条闸门集、Markdown 原文保留、模型分类、几何精度与动态公式动画，期望 0 失败）
+npm test               # 本地自测（117 项；含 65 条闸门集、Markdown 原文保留、模型分类、几何精度与动态公式动画，期望 0 失败）
 npm run build          # 构建单文件 dist/index.html（vite + vite-plugin-singlefile，无运行时 CDN）
 npm run pack           # 复制为根目录 math-agent.html（发给同学的就是它）
 npm run e2e            # 真实 Edge headless（file://）端到端冒烟 69 项；需要本机有 Edge/Chrome，可用 EDGE_PATH 指定

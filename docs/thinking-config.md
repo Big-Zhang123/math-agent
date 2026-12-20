@@ -8,7 +8,7 @@
 | 档位 | 含义 | 用在哪些请求 |
 |---|---|---|
 | `low` | **按厂商文档显式开启最低档思考**：把该厂商 `thinking.low` 里的字段合并进请求体（如 `thinking:{type:"enabled"} + reasoning_effort:"low"`） | 讲解脚本生成 `solveProblem`（首次生成 + 校验失败后的修复回灌） |
-| `default` | **不传任何思考/推理档位字段**，沿用厂商与模型的默认行为（`thinking.default` 通常为 `{}`） | 最开始的识图 `recognize`、连通性探测 `probeText` |
+| `default` | **不该思考时的档位**：按厂商配置尽量关闭思考（`thinking:{type:"disabled"}` / `enable_thinking:false` / `reasoning_effort:"minimal"` 或 `none`）；对无法关闭的始终思考模型取该厂商最低档；Anthropic 一般模型为 `{}`（不传思考字段） | 最开始的识图 `recognize`、连通性探测 `probeText` |
 
 - `chat()` 的 `thinking` 缺省是 `default`。
 - 预设厂商只要在 `providers.json` 里配置了 `thinking`，请求就**不再发送 `temperature`**（不少思考模型固定 `temperature=1`，传入其他值可能报错或被忽略；自定义厂商未配 `thinking`，仍按原逻辑传 `temperature`）。
@@ -16,31 +16,33 @@
 
 ## 2. 各厂商配置（写进 `providers.json`）
 
-| 厂商 id | `low`（该开思考时 → 最低档） | `default`（识图时 → 默认档） | 依据/备注 |
+| 厂商 id | `low`（该开思考时 → 最低档） | `default`（不该开思考/识图时） | 依据/备注 |
 |---|---|---|---|
-| `seed`（豆包/火山方舟） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `{}` | 方舟 Chat API：`thinking.type` 控制开关，`reasoning_effort` 支持 `none/minimal/low/medium/high/...`（默认 high） |
-| `deepseek` | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `{}` | DeepSeek 思考模式：默认开启、effort 默认 high；`minimal/low → low` 档 |
-| `glm`（智谱） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `{}` | GLM-5.3/5.4 只能开启思考（`disabled` 会 400），支持 `low/high/max`（默认 max） |
-| `qwen`（阿里百炼） | `enable_thinking:true` + `thinking_budget:1024` | `{}` | 百炼 OpenAI 兼容：`enable_thinking` 开关；`thinking_budget` 1–4096 映射为 low 档 |
-| `gemini` | `reasoning_effort:"low"` | `{}` | Gemini OpenAI 兼容层：`reasoning_effort` 映射到 `thinking_level`（low） |
-| `kimi`（月之暗面） | 默认：`reasoning_effort:"low"`；规则：`kimi-k2.7*` → `{}`；`kimi-k2*` → `thinking:{type:"enabled"}` | `{}` | K3 系列不支持 `thinking` 字段、用 `reasoning_effort: low/high/max`（默认 max）；K2.6 用 `thinking.type` 开关；K2.7-code 始终思考、不支持这两个参数 |
-| `minimax` | `thinking:{type:"adaptive"}` + `reasoning_effort:"low"` | `{}` | M4 / M3.1-Flash 始终思考，`reasoning_effort` 支持 `low/medium/high/xhigh/max`（默认 max）；M3 忽略 effort |
-| `mimo`（小米） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `{}` | MiMo V2.6：`thinking.type` 开关；新版支持顶层 `reasoning_effort: none/low/medium/high`；思考时 temperature 会被强制为 1 |
-| `xai`（Grok） | 默认：`reasoning_effort:"low"`；规则：`grok-3* / grok-2*` → `{}` | `{}` | Grok 4.5/4.6/4.7 支持 `reasoning_effort: low/medium/high/xhigh`（默认 high），不可彻底关闭 |
-| `openai` | 默认：`reasoning_effort:"low"`；规则：`gpt-4o / gpt-4.1 / gpt-4.5 / chatgpt-4o / o1-mini` → `{}` | `{}` | GPT-5 等推理模型支持 `reasoning_effort: low/medium/high`；非推理模型不支持该参数 |
-| `anthropic`（Claude） | 默认：`thinking:{type:"adaptive"}` + `output_config:{effort:"low"}`；规则：`claude-3*` 与 `claude-*-4-0~4-5` → `thinking:{type:"enabled",budget_tokens:1024}` | `{}` | 4.6+ 用 adaptive thinking + `output_config.effort`；旧模型用 `budget_tokens`（`budget_tokens` 必须小于 `max_tokens`，本项目 4096/8192 足够） |
-| `hunyuan`（腾讯混元） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `{}` | 混元深度思考：`thinking.type` 开关 + `reasoning_effort` 档位 |
+| `seed`（豆包/火山方舟） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `thinking:{type:"disabled"}` | 方舟 Chat API：`thinking.type` 控制开关，`reasoning_effort` 支持 low 等；默认思考开启，识图时显式关闭 |
+| `deepseek` | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `thinking:{type:"disabled"}` | 默认思考开启、effort 默认 high；识图时关闭 |
+| `glm`（智谱） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | 一般模型 `thinking:{type:"disabled"}`；`glm-5.3 / glm-5.4` 规则 → `thinking:{type:"enabled"}+reasoning_effort:"low"` | GLM-5.3/5.4 只能开启思考（`disabled` 会 400），支持 `low/high/max`；其他模型识图时关闭 |
+| `qwen`（阿里百炼） | `enable_thinking:true` + `thinking_budget:1024` | `enable_thinking:false` | 百炼 OpenAI 兼容：`enable_thinking` 开关；`thinking_budget` 1–4096 映射 low 档；识图不思考 |
+| `gemini` | `reasoning_effort:"low"` | `reasoning_effort:"minimal"` | OpenAI 兼容层映射 `thinking_level`；Gemini 不能彻底关闭思考，minimal 为最低 |
+| `kimi`（月之暗面） | 默认 `reasoning_effort:"low"`；规则：`kimi-k3*` → `reasoning_effort:"low"`；`kimi-k2.7*` → `{}`；`kimi-k2*` → `thinking:{type:"enabled"}` | 默认 `thinking:{type:"disabled"}`；规则：`kimi-k3*` → `reasoning_effort:"low"`（无法关闭，取最低）；`kimi-k2.7*` → `{}`；`kimi-k2*` → `thinking:{type:"disabled"}` | K3 始终思考并支持 `reasoning_effort: low/high/max`（默认 max）；K2.6 用 `thinking.type` 开关；K2.7-code 两者都不支持 |
+| `minimax` | `thinking:{type:"adaptive"}` + `reasoning_effort:"low"`；`MiniMax-M3` 规则 → `thinking:{type:"adaptive"}` | 默认 `thinking:{type:"adaptive"}` + `reasoning_effort:"low"`（M4/M3.1-Flash 无法关闭，取最低）；`MiniMax-M3` 规则 → `thinking:{type:"disabled"}` | M4 / M3.1-Flash 始终思考、`reasoning_effort` 最低 low（disabled 会 400）；M3 可关闭思考；请求字段用 `max_completion_tokens` |
+| `mimo`（小米） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `thinking:{type:"disabled"}` | MiMo V2.6 原生全模态（支持图片输入）；深度思考默认开启，识图时必须 `disabled` 才不会把输出额度耗在思考上；请求字段用 `max_completion_tokens` |
+| `xai`（Grok） | 默认 `reasoning_effort:"low"`；`grok-4.3*` → `low`；`grok-3*/grok-2*` → `{}` | 默认 `reasoning_effort:"low"`（Grok 4.5+ 无法关闭，取最低）；`grok-4.3*` → `reasoning_effort:"none"`；`grok-3*/grok-2*` → `{}` | Grok 4.5/4.6/4.7 支持 `reasoning_effort: low/medium/high/xhigh`（默认 high），不可彻底关闭 |
+| `openai` | 默认 `reasoning_effort:"low"`；`gpt-4o / gpt-4.1 / gpt-4.5 / chatgpt-4o / o1-mini` 规则 → `{}` | 默认 `reasoning_effort:"low"`（推理模型最低档）；非推理模型规则 → `{}` | GPT-5 等推理模型支持 `reasoning_effort: low/medium/high`；请求字段用 `max_completion_tokens` |
+| `anthropic`（Claude） | 默认 `thinking:{type:"adaptive"}` + `output_config:{effort:"low"}`；规则 `claude-3*` 与 `claude-*-4-0~4-5` → `thinking:{type:"enabled",budget_tokens:1024}` | `{}`（不传思考字段；Anthropic 默认不主动开启扩展思考） | 4.6+ 用 adaptive thinking + `output_config.effort`；旧模型用 `budget_tokens`（必须小于 `max_tokens`，本项目 4096/8192 足够） |
+| `hunyuan`（腾讯混元） | `thinking:{type:"enabled"}` + `reasoning_effort:"low"` | `thinking:{type:"disabled"}` | 混元深度思考：`thinking.type` 开关 + `reasoning_effort` 档位 |
 | `custom` | 不注入任何字段 | 不注入任何字段 | 自定义端点参数未知，避免因多余字段报错；仍发送 `temperature` |
 
-> 说明：`default` 档不是「强制关闭思考」——对于始终思考的模型（如 GLM-5.3、Kimi K3、MiniMax M4），不传思考参数时厂商仍会按自己的默认档位思考；如果需要显式关闭/降低，可在对应厂商的 `thinking.default` 里改成文档支持的字段。`low` 档只对支持该档位参数的模型有意义，模型名特例写在 `thinking.rules`（正则 `match`）。
+> 说明：`default` 档的目标是「识图/探测时尽量不思考」——支持关闭思考的厂商（Seed、DeepSeek、GLM 一般模型、千问、MiMo、混元、Kimi K2.6、MiniMax M3 等）直接 `disabled/false`；不能彻底关闭的始终思考模型（GLM-5.3/5.4、Kimi K3/K2.7、MiniMax M4/M3.1-Flash、Grok 4.5+、OpenAI 推理模型）取该厂商可用的最低档（`low`/`minimal`）或 `{}`，避免默认高档位在识图阶段把输出 token 耗光。`low` 档用于讲解与修复回灌，取最低思考档位。模型名特例写在 `thinking.rules`（正则 `match`）。另外 MiMo V2.6、Kimi K3、Qwen3.5+/Qwen4、Seed 2.x、MiniMax M4、DeepSeek V4 等全模态思考模型在 `modelFit.ts` 中归为「识图 + 推理」，不再误判成仅文字。
+
+> 输出长度字段：MiMo、MiniMax、OpenAI 使用 `max_completion_tokens`（`providers.json` 的 `maxTokensField`），其余 OpenAI 兼容厂商与 Anthropic 使用 `max_tokens`。MiMo 的 `max_completion_tokens` 同时限制思考+回答，若设置过小会出现 `finish_reason=length` 且 `content` 为空。
 
 ## 3. 请求体合并示例
 
-- 识图（`recognize` → `thinking:'default'`）：
+- 识图（`recognize` → `thinking:'default'`，以 MiMo 为例）：
   ```json
-  { "model": "glm-4.6v", "stream": false, "max_tokens": 8192, "messages": [...] }
+  { "model": "mimo-v2.6-flash", "stream": false, "max_completion_tokens": 8192, "thinking": { "type": "disabled" }, "messages": [...] }
   ```
-  （无 `thinking`、无 `reasoning_effort`、无 `temperature`）
+  （Anthropic 一般模型 / 无法关闭的始终思考模型按各自 default 配置；预设厂商均不发送 `temperature`）
 - 讲解（`solveProblem` / 修复 → `thinking:'low'`，以智谱 GLM 为例）：
   ```json
   { "model": "glm-5.3", "stream": false, "max_tokens": 8192, "thinking": { "type": "enabled" }, "reasoning_effort": "low", "messages": [...] }

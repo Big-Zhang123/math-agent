@@ -165,6 +165,8 @@ export interface ProviderDef {
   extraHeaders?: Record<string, string>;
   /** 各厂商「思考档位」请求参数（写入 HTML 的首选配置）；有该字段的厂商默认不发送 temperature（不少思考模型固定/不支持 temperature） */
   thinking?: ProviderThinking;
+  /** 输出长度上限字段名：默认 max_tokens；部分厂商/推理模型只认 max_completion_tokens（如 MiMo、MiniMax、OpenAI 新模型） */
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens';
   models?: { vision?: string[]; reasoning?: string[] };
 }
 

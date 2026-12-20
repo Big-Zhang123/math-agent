@@ -104,10 +104,11 @@ export async function chat(o: ChatOpts): Promise<ChatResult> {
       ...thinkFields,
     };
   } else {
+    const maxField = o.provider.maxTokensField ?? 'max_tokens';
     body = {
       model: o.model, stream: false,
       ...(omitTemp ? {} : { temperature: o.temperature ?? 0.2 }),
-      max_tokens: o.maxTokens ?? 4096,
+      [maxField]: o.maxTokens ?? 4096,
       messages: o.messages.map(m => ({ role: m.role, content: toOpenAIContent(m.content) })),
       ...thinkFields,
     };
