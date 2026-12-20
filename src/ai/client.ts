@@ -45,7 +45,7 @@ function localHint(provider: ProviderDef, base: string, e: AiError): AiError {
   if (e.code === 'CORS' || e.code === 'TIMEOUT') {
     return {
       ...e,
-      hint: `连不上本机 Ollama（${base}）：请确认已安装并启动 Ollama（命令行运行 ollama serve），且已拉取模型（ollama pull 模型名）。如果浏览器拦截了跨域请求，可设置环境变量 OLLAMA_ORIGINS=* 后重启 Ollama。`,
+      hint: `连不上本机 Ollama（${base}）。请按顺序检查：① 已安装并启动 Ollama（托盘有图标，或命令行运行 ollama serve），且已拉取模型（ollama pull 模型名）；② 直接双击打开的 HTML 页面（file://）要让 Ollama 放行本机跨域：先设置环境变量 OLLAMA_ORIGINS=* 再完全退出并重新打开 Ollama（Windows 在 PowerShell 运行：[Environment]::SetEnvironmentVariable("OLLAMA_ORIGINS","*","User") 然后从托盘退出 Ollama 再打开；macOS 运行 launchctl setenv OLLAMA_ORIGINS "*" 后重启 Ollama；Linux 用 OLLAMA_ORIGINS=* ollama serve 或在 systemd 服务里加 Environment="OLLAMA_ORIGINS=*" 后重启服务）；③ 回到这里点「重新连接本机」或「测试连接」。`,
     };
   }
   return e;

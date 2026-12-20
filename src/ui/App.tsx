@@ -1106,8 +1106,10 @@ type PullState =
   | { status: 'fail'; text: string };
 
 /** 拉取模型列表失败时，把遇到的具体问题讲清楚（不把“某台机器连不上”写死成厂商结论）。 */
-function pullErrorText(e?: AiError | null): string {
+function pullErrorText(e?: AiError | null, local = false): string {
   if (!e) return '拉取模型列表失败，原因不明，请重试。';
+  // 本机 Ollama：直接用专用排查提示（启动 Ollama / ollama pull / OLLAMA_ORIGINS=* 放行 file:// 跨域）
+  if (local && e.hint) return e.hint;
   let head: string;
   if (e.code === 'CORS') head = '浏览器没能连上该厂商的模型列表接口（常见原因：厂商不允许网页跨域、当前网络不通或被拦截、Base URL 写错）。';
   else if (e.code === 'TIMEOUT') head = '拉取模型列表超时（网络较慢或接口没有响应）。';
@@ -1201,7 +1203,7 @@ function Onboarding({ cfg, desktopOS, onSave, onDone, onSkip }: { cfg: AppConfig
     setBusy('models'); setMsg(null); setPull(null);
     const r = await listModels(prov, k || (prov.noKey ? LOCAL_KEY : ''), b || undefined);
     setBusy('');
-    if (!r.ok) { setPull({ status: 'fail', text: pullErrorText(r.error) }); return; }
+    if (!r.ok) { setPull({ status: 'fail', text: pullErrorText(r.error, !!prov.noKey) }); return; }
     setModels(r.models);
     if (!r.models.length) { setPull({ status: 'empty' }); return; }
     const d = recommendModels(r.models);
@@ -1285,7 +1287,7 @@ function Onboarding({ cfg, desktopOS, onSave, onDone, onSkip }: { cfg: AppConfig
             {!provider.noKey && <button class="text-btn" onClick={() => setShowGuide(v => !v)}>{showGuide ? '收起引导' : '我没有 Key，怎么免费领？'}</button>}
           </div>
           {provider.noKey && (
-            <p class="fine">Ollama 运行在你这台电脑上：不需要 API Key，Base URL 已自动填好；选中后会自动连接本机并拉取模型列表，真正识别/讲解前会先把模型预载进 GPU。</p>
+            <p class="fine">Ollama 运行在你这台电脑上：不需要 API Key，Base URL 已自动填好；选中后会自动连接本机并拉取模型列表，真正识别/讲解前会先把模型预载进 GPU。若提示连不上，请先启动 Ollama，并给 Ollama 设置环境变量 OLLAMA_ORIGINS=*（放行直接打开的 HTML 页面）后重启 Ollama，再点「重新连接本机」。</p>
           )}
           {!provider.noKey && showGuide && (
             <div class="guide">
@@ -1454,7 +1456,7 @@ function Settings({ cfg, desktopOS, onSave, progress, onProgress, usage, onUsage
   const fetchModels = async (prov: ProviderDef = provider, k: string = key.trim(), b: string = baseUrl.trim()) => {
     setBusy('models'); setMsg(null); setPull(null);
     const r = await listModels(prov, k || (prov.noKey ? LOCAL_KEY : ''), b || undefined); setBusy('');
-    if (!r.ok) { setPull({ status: 'fail', text: pullErrorText(r.error) }); return; }
+    if (!r.ok) { setPull({ status: 'fail', text: pullErrorText(r.error, !!prov.noKey) }); return; }
     setModels(r.models);
     if (!r.models.length) { setPull({ status: 'empty' }); return; }
     const d = recommendModels(r.models);
@@ -1523,7 +1525,7 @@ function Settings({ cfg, desktopOS, onSave, progress, onProgress, usage, onUsage
           <div class="row-gap wrap">
             {provider.consoleUrl && <a class="text-btn tiny" href={provider.consoleUrl} target="_blank" rel="noopener noreferrer">去官方控制台领免费 Key ↗</a>}
           </div>
-          {provider.noKey && <p class="fine">Ollama 运行在你这台电脑上：不需要 API Key，Base URL 已自动填好并已连接本机拉取模型；识别/讲解前会先把模型预载进 GPU。</p>}
+          {provider.noKey && <p class="fine">Ollama 运行在你这台电脑上：不需要 API Key，Base URL 已自动填好并已连接本机拉取模型；识别/讲解前会先把模型预载进 GPU。若提示连不上，请先启动 Ollama，并设置环境变量 OLLAMA_ORIGINS=* 后重启 Ollama，再点「重新连接本机」。</p>}
           <label class="lbl">API Key（{provider.noKey ? '本机不需要' : cfg.mode === 'freeQuota' ? '随缘到这家时使用' : '当前厂商'}）</label>
           <div class="key-row">
             <input class="input" type={provider.noKey ? 'text' : (showKey ? 'text' : 'password')} readOnly={!!provider.noKey} value={key} onInput={e => setKey((e.target as HTMLInputElement).value)} placeholder={provider.noKey ? '本机不需要 Key' : '粘贴你自己的 Key'} autoComplete="off" spellcheck={false} />

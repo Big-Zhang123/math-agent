@@ -437,7 +437,7 @@ console.log('\n[11] 本机 Ollama（桌面系统显示 / 自动连接 / 预载 G
     // 连不上本机：给 Ollama 专用提示
     globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as never;
     const cm = await listModels(ollama, '', 'http://127.0.0.1:11434/v1');
-    check('连不上本机 Ollama：提示确认已启动、ollama pull 与 OLLAMA_ORIGINS', !cm.ok && cm.error?.code === 'CORS' && cm.error.hint.includes('启动 Ollama') && cm.error.hint.includes('OLLAMA_ORIGINS') && cm.error.hint.includes('127.0.0.1:11434'), cm.error?.hint);
+    check('连不上本机 Ollama：提示确认已启动、ollama pull、OLLAMA_ORIGINS=* 放行 file://（含 Windows/macOS/Linux 设置方式）与重新连接', !cm.ok && cm.error?.code === 'CORS' && cm.error.hint.includes('启动 Ollama') && cm.error.hint.includes('OLLAMA_ORIGINS=*') && cm.error.hint.includes('127.0.0.1:11434') && cm.error.hint.includes('SetEnvironmentVariable') && cm.error.hint.includes('launchctl setenv') && cm.error.hint.includes('重新连接本机'), cm.error?.hint);
   } finally {
     globalThis.fetch = origFetch; console.warn = origWarn; console.info = origInfo;
   }

@@ -122,6 +122,12 @@ try {
   const ollamaPulled = await waitFor(`!!document.querySelector('.onboard .pull-report.ok')`, 6000);
   const ol = await ev(`(() => { const card = document.querySelector('.key-card'); const ins = [...card.querySelectorAll('input.input')].map(i => i.value); return { url: window.__ollamaCalls[0] || '', ins, fit: [...document.querySelectorAll('.onboard .fit-group')].map(g => [...g.querySelectorAll('code')].map(c => c.textContent)), keyReadonly: !!card.querySelector('.key-row input')?.readOnly }; })()`);
   ok('Ollama 选中后自动填好 Base URL 与占位 Key、自动连接本机并拉取模型、自动预选识图/推理模型', ollamaPulled && ol.url === 'http://127.0.0.1:11434/v1/models' && ol.ins.includes('http://127.0.0.1:11434/v1') && ol.ins.includes('ollama') && ol.ins.includes('qwen3-vl:8b') && ol.ins.includes('qwen3:8b') && ol.keyReadonly && ol.fit[0]?.includes('qwen3-vl:8b') && ol.fit[1]?.includes('qwen3:8b') && ol.fit[2]?.includes('nomic-embed-text'), JSON.stringify(ol).slice(0, 320));
+  // 1.0b) 本机连不上时：给 Ollama 专用排查提示（启动 Ollama / ollama pull / OLLAMA_ORIGINS=* 放行 file://），不是通用“换一家厂商”
+  await ev(`(() => { window.fetch = async () => { throw new TypeError('Failed to fetch'); }; return true; })()`);
+  await ev(clickText('重新连接本机'));
+  const olFail = await waitFor(`!!document.querySelector('.onboard .pull-report.bad')`, 6000);
+  const olFailTxt = await ev(`document.querySelector('.onboard .pull-report.bad')?.innerText || ''`);
+  ok('Ollama 连不上时给出专用排查提示（启动 Ollama、ollama pull、OLLAMA_ORIGINS=*、重新连接本机）', olFail && olFailTxt.includes('本机 Ollama') && olFailTxt.includes('OLLAMA_ORIGINS=*') && olFailTxt.includes('ollama pull') && olFailTxt.includes('重新连接本机') && olFailTxt.includes('Windows') && !olFailTxt.includes('不代表别家'), olFailTxt.replace(/\n/g, ' | ').slice(0, 180));
   await ev(`(() => { window.fetch = window.__realFetch; return true; })()`);
   await ev(clickText('免费额度厂商'));
   ok('点「免费额度厂商」直接进首页（零填写）', await waitFor(`!document.body.innerText.includes('先选一个 AI 厂商') && document.body.innerText.includes('看示例题')`));
