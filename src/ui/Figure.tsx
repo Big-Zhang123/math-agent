@@ -1,4 +1,4 @@
-import { useMemo } from 'preact/hooks';
+﻿import { useMemo } from 'preact/hooks';
 import type { FigureOp, GhostCard, FigureSpec, MotionSpec } from '../contracts';
 import {
   sceneFromSpec, anchorOf, arcPath, arcFromNames, segId, angleColorMap, angleKeyFromId, type Scene, type Vec,
@@ -31,7 +31,7 @@ function parseRayTok(tok: string): { v: string; p: string } | null {
   return null;
 }
 
-function GhostLayer({ scene, card, tf }: { scene: Scene; card: GhostCard; tf?: (names: Array<string | undefined | null>) => string | undefined }) {
+function GhostLayer({ scene, pos, card, tf }: { scene: Scene; pos: Record<string, Vec>; card: GhostCard; tf?: (names: Array<string | undefined | null>) => string | undefined }) {
   const els: any[] = [];
   const tr = (names: Array<string | undefined | null>) => (tf ? tf(names) : undefined);
   card.ops.forEach((raw, i) => {
@@ -41,7 +41,7 @@ function GhostLayer({ scene, card, tf }: { scene: Scene; card: GhostCard; tf?: (
     if (op === 'arc' && tokens[1]) {
       const [a, b] = tokens[1].split('>');
       const ra = parseRayTok(a ?? ''), rb = parseRayTok(b ?? '');
-      const o = ra && scene.pos[ra.v], pa = ra && scene.pos[ra.p], pb = rb && scene.pos[rb.p];
+      const o = ra && pos[ra.v], pa = ra && pos[ra.p], pb = rb && pos[rb.p];
       if (o && pa && pb) {
         const r = 112 + i * 28; // 同卡多张弧错开半径，避免叠在一起
         const a1 = Math.atan2(pa.y - o.y, pa.x - o.x), a2 = Math.atan2(pb.y - o.y, pb.x - o.x);
@@ -56,7 +56,7 @@ function GhostLayer({ scene, card, tf }: { scene: Scene; card: GhostCard; tf?: (
       let v = '', pa = '', pb = '';
       if (name.includes('>')) { const [a, b] = name.split('>'); const ra = parseRayTok(a), rb = parseRayTok(b); v = ra?.v ?? 'O'; pa = ra?.p ?? ''; pb = rb?.p ?? ''; }
       else if (name.length === 3) { v = name[1]; pa = name[0]; pb = name[2]; }
-      const o = scene.pos[v], A = scene.pos[pa], B = scene.pos[pb];
+      const o = pos[v], A = pos[pa], B = pos[pb];
       if (o && A && B) {
         const a1 = Math.atan2(A.y - o.y, A.x - o.x), a2 = Math.atan2(B.y - o.y, B.x - o.x);
         const r = 136;
@@ -70,7 +70,7 @@ function GhostLayer({ scene, card, tf }: { scene: Scene; card: GhostCard; tf?: (
       }
     } else if (op === 'arrow' && tokens[1]) {
       const [a, b] = tokens[1].split('>');
-      const pa = scene.pos[a ?? ''], pb = scene.pos[b ?? ''];
+      const pa = pos[a ?? ''], pb = pos[b ?? ''];
       if (pa && pb) {
         const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2 - 26;
         els.push(<g key={key} class="ghost-el" transform={tr([a, b])}>
@@ -80,7 +80,7 @@ function GhostLayer({ scene, card, tf }: { scene: Scene; card: GhostCard; tf?: (
       }
     } else if (op === 'brace' && tokens[1]) {
       const [a, b] = tokens[1].split('>');
-      const pa = scene.pos[a ?? ''], pb = scene.pos[b ?? ''];
+      const pa = pos[a ?? ''], pb = pos[b ?? ''];
       if (pa && pb) {
         const mx = (pa.x + pb.x) / 2, my = (pa.y + pb.y) / 2 + 34;
         const dx = pb.x - pa.x, dy = pb.y - pa.y, len = Math.hypot(dx, dy) || 1;
@@ -92,7 +92,7 @@ function GhostLayer({ scene, card, tf }: { scene: Scene; card: GhostCard; tf?: (
       }
     } else if (op === 'move' && tokens[1]) {
       const [a, b] = tokens[1].split('->');
-      const pa = scene.pos[a?.trim() ?? ''], pb = scene.pos[(b ?? '').trim()];
+      const pa = pos[a?.trim() ?? ''], pb = pos[(b ?? '').trim()];
       if (pa && pb) els.push(<g key={key} class="ghost-el" transform={tr([a, b])}><line x1={pa.x} y1={pa.y} x2={pb.x} y2={pb.y} class="ghost-arrow dashed" marker-end="url(#ghost-arrowhead)" />{label && <text x={(pa.x + pb.x) / 2} y={(pa.y + pb.y) / 2 - 12} class="ghost-label" text-anchor="middle">{label}</text>}</g>);
     } else if (op === 'tag') {
       const at = /at=([\d.]+),([\d.]+)/.exec(raw);
@@ -121,6 +121,13 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
     [motion, motionT, scene],
   );
   const motionPointIds = useMemo(() => new Set((motion?.points ?? []).map(p => p.id)), [motion]);
+  // 思路动画层也要跟着动态几何实时动：用当前 t 下动点的位置覆盖静态坐标
+  const ghostPos = useMemo(() => {
+    if (!motionState) return scene.pos;
+    const p: Record<string, Vec> = { ...scene.pos };
+    for (const mp of motionState.points) p[mp.id] = { x: mp.x, y: mp.y };
+    return p;
+  }, [scene, motionState]);
   const angleColor = (id: string, fallback: string): string => {
     const k = angleKeyFromId(id);
     return (k && colors[k]) || fallback;
@@ -454,7 +461,7 @@ export function Figure({ spec, activeIds = [], ops = [], ghost = null, angleColo
         )}
 
         {/* 思路动画层 */}
-        {ghost && <GhostLayer scene={scene} card={ghost} tf={tf} />}
+        {ghost && <GhostLayer scene={scene} pos={ghostPos} card={ghost} tf={tf} />}
       </svg>
     </div>
   );

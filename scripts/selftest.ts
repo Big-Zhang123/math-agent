@@ -160,7 +160,11 @@ const prob = buildProblem(DEMO_OCR);
 check('条件 5 条（4 已知 + 1 所求）', prob.conditions.length === 5, `${prob.conditions.length}`);
 check('路由为角度系统', prob.system === 'angle', prob.system);
 check('有图 → fromProblem', prob.hasFigure && prob.figureMode === 'fromProblem');
-check('无图路由数理', buildProblem({ stem: '解方程 2x+1=7', isMathProblem: true, subject: 'math', conditions: [{ id: 'C1', text: '2x+1=7', kind: 'ask', quote: '', source: 'text' }] }).system === 'number');
+check('无图数理/方程自动路由数轴系统（新定义、数理尽量用数轴画图讲解）', buildProblem({ stem: '解方程 2x+1=7', isMathProblem: true, subject: 'math', conditions: [{ id: 'C1', text: '2x+1=7', kind: 'ask', quote: '', source: 'text' }] }).system === 'numberline');
+const sysOf = (stem: string) => buildProblem({ stem, isMathProblem: true, subject: 'math', conditions: [{ id: 'C1', text: stem, kind: 'ask', quote: '', source: 'text' }] }).system;
+check('数轴自动识别：有「刻度 / 正方向 / 原点 / 单位长度」任意一个 → 数轴系统', ['如图，数轴上点A表示的数是-2，求点B表示的数', '规定了原点、正方向和单位长度的直线叫数轴', '一条线段上有刻度，求点表示的数', '点A在原点右侧3个单位长度处', '画一条数轴并标出下列各数'].every(s => sysOf(s) === 'numberline'));
+check('不是数轴：角度题 / 线段中点题仍分别走角度系统 / 线段系统', sysOf('如图，∠AOB=90°，OC在∠AOB内部，求∠BOC') === 'angle' && sysOf('点C是线段AB的中点，AB=6cm，求AC的长') === 'segment');
+check('新定义数理题默认走数轴系统', sysOf('定义一种新运算：a△b=2a-b，求3△4的值') === 'numberline' && sysOf('求不等式2x-1>3的解集') === 'numberline');
 
 console.log('\n[7] 拉取模型后的分类（支持 / 部分支持 / 不支持）');
 const sampleModels = ['glm-4v-plus', 'qwen-vl-max', 'glm-4-plus', 'deepseek-chat', 'deepseek-reasoner', 'text-embedding-3', 'cogview-4', 'whisper-1', 'gpt-4o-mini-tts'];
@@ -741,6 +745,52 @@ console.log('\n[16] 逐图重绘计划（多图例「基线点 + 公共顶点射
   check('三张图各占独立槽位、水平方向互不重叠（图块间距 ≥ 20）', panels.length === 3 && panels[0].x1 + 20 <= panels[1].x0 && panels[1].x1 + 20 <= panels[2].x0, JSON.stringify(panels.map(p => [Math.round(p.x0), Math.round(p.x1)])));
   const labels = re.texts!.filter(t => typeof t !== 'string').map(t => (t as any).text);
   check('字母标签与图名重新摆放：R/S/T/A/B/图1/图2/备用图 都有', ['R', 'S', 'T', 'A', 'B', '图1', '图2', '备用图'].every(x => labels.includes(x)), JSON.stringify(labels));
+}
+
+console.log('\n[17] 数轴系统（三要素/公式点/距离）与翻页实时动画（@anim / @ghost t=）');
+{
+  const nlMd = `# 解法一 · 数轴动点
+@meta group=数轴 ease=1 answer="3"
+## 数轴
+@axis min=-5 max=5 origin=0 step=1 unit=1
+@time 0..4 step=0.05 unit=s
+@param v=2
+@point A at=-3 label="A"
+@point B at=2 label="B"
+@point P at="-3 + v*t" label="P"
+@seg A,P
+## 步骤
+### S1 :conclude
+∵ C1 | 点 P 从 A 出发以每秒 2 个单位向右运动
+@focus cond=C1
+@anim t=3
+∴ 当 t = 3 时，点 P 表示的数是 -3 + 2×3 = 3。
+@check K1 | let a=-3; v=2; t=3; expect a+v*t=3
+`;
+  const nlScript = parseScript(nlMd);
+  const nl = nlScript.numberLine;
+  check('解析 ## 数轴：@axis（原点/正方向/单位长度）、@time、@param、@point 静态与动点公式、@seg', !!nl && nl.axis.min === -5 && nl.axis.max === 5 && nl.axis.origin === 0 && nl.axis.step === 1 && nl.axis.unit === 1 && nl.time?.max === 4 && nl.params.v === '2' && nl.points.length === 3 && nl.points.find(p => p.id === 'P')?.at === '-3 + v*t' && nl.segments.length === 1 && nl.segments[0].from === 'A' && nl.segments[0].to === 'P', JSON.stringify(nl).slice(0, 300));
+  check('解析 @anim t=3：记在该步的 animT', nlScript.steps[0].animT === 3 && nlScript.meta.answer === '3');
+  const nlV = verifyScript(nlScript, { ...DEMO_PROBLEM, system: 'numberline', figureSpec: null, hasFigure: false }, { allowedIds: new Set(allowedKnowledge('2026-12-20', 2020).map(e => e.id)), sceneIds: new Set(), system: 'numberline' });
+  check('数轴系统校验通过：点公式可代入求值、@seg 引用存在、@anim 在时间范围内', nlV.ok, nlV.issues.map(i => i.msg).join(' | '));
+  check('数轴动点公式求值：t=0→-3，t=1→-1，t=3→3（实时渲染用的就是同一公式）', [-3, -1, 3].every((exp, i) => { const t = [0, 1, 3][i]; const env = motionEnv({ time: nl!.time!, params: nl!.params, points: [], segments: [], angles: [] }, t); return Math.abs(evalFormula('-3 + v*t', env) - exp) < 1e-9; }));
+  const badNl = parseScript(nlMd.replace('@point P at="-3 + v*t" label="P"', '@point P at="-3 + q*t" label="P"'));
+  const badNlV = verifyScript(badNl, { ...DEMO_PROBLEM, system: 'numberline', figureSpec: null, hasFigure: false }, { allowedIds: new Set(allowedKnowledge('2026-12-20', 2020).map(e => e.id)), sceneIds: new Set(), system: 'numberline' });
+  check('数轴公式写错（未知变量 q）→ E_NL_BAD 校验失败', badNlV.issues.some(i => i.code === 'E_NL_BAD'), JSON.stringify(badNlV.issues.map(i => i.code)));
+  const badAnim = parseScript(nlMd.replace('@anim t=3', '@anim t=9'));
+  const badAnimV = verifyScript(badAnim, { ...DEMO_PROBLEM, system: 'numberline', figureSpec: null, hasFigure: false }, { allowedIds: new Set(allowedKnowledge('2026-12-20', 2020).map(e => e.id)), sceneIds: new Set(), system: 'numberline' });
+  check('@anim t=9 超出 @time 0..4 → E_ANIM_BAD 校验失败', badAnimV.issues.some(i => i.code === 'E_ANIM_BAD'), JSON.stringify(badAnimV.issues.map(i => i.code)));
+  const nlFig = parseScript(nlMd.replace('@check K1 | let a=-3; v=2; t=3; expect a+v*t=3', '@fig arc arc_AOB text="∠AOB"\n@check K1 | let a=-3; v=2; t=3; expect a+v*t=3'));
+  const nlFigV = verifyScript(nlFig, { ...DEMO_PROBLEM, system: 'numberline', figureSpec: null, hasFigure: false }, { allowedIds: new Set(allowedKnowledge('2026-12-20', 2020).map(e => e.id)), sceneIds: new Set(), system: 'numberline' });
+  check('数轴系统禁止角度线段那套 @fig → E_SYSTEM_FORBIDDEN_TOOL', nlFigV.issues.some(i => i.code === 'E_SYSTEM_FORBIDDEN_TOOL'), JSON.stringify(nlFigV.issues.map(i => i.code)));
+  // 动态题思路卡时刻 t= 与步骤 @anim t=
+  const motionScript = parseScript(DEMO_MOTION_MD);
+  check('动态示例：@ghost G1 带 t=8，步骤带 @anim t=8', motionScript.ghosts[0]?.t === 8 && motionScript.steps[0]?.animT === 8 && motionScript.steps[1]?.animT === 8, JSON.stringify({ gt: motionScript.ghosts[0]?.t, a1: motionScript.steps[0]?.animT, a2: motionScript.steps[1]?.animT }));
+  const animOut = parseScript(DEMO_MOTION_MD.replace('@anim t=8', '@anim t=99'));
+  const animOutV = verifyScript(animOut, DEMO_MOTION_PROBLEM, { allowedIds: new Set(allowedKnowledge('2026-12-20', 2020).map(e => e.id)), sceneIds: sceneIdsFor(DEMO_MOTION_PROBLEM.figureSpec), system: 'angle' });
+  check('动态示例 @anim t=99 超出 0..12 → E_ANIM_BAD', animOutV.issues.some(i => i.code === 'E_ANIM_BAD') && motionScript.ghosts[0]?.t === 8);
+  const split3 = parseScript(DEMO_MOTION_MD.replace('arc OA>OC "∠AOC" ; move A->C "t 秒"', 'arc OA>OC "∠AOC" ; split AOB:3'));
+  check('思路动画支持 split AOB:3（三条等分虚线）', split3.ghosts[0]?.ops.some(o => o.startsWith('split AOB:3')));
 }
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

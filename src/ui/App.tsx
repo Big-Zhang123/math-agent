@@ -17,6 +17,7 @@ import { listModels, probeText, type AiError } from '../ai/client';
 import { buildModelReport, recommendModels, type ModelFit, type ModelReport } from '../ai/modelFit';
 import { keyFor, pickFreeProvider } from '../ai/freePool';
 import { Figure } from './Figure';
+import { NumberLine } from './NumberLine';
 import { angleColorMap } from '../render/scene';
 import { MathText, plainMath } from './mathText';
 import { exportLongImage } from './exportLongImage';
@@ -68,7 +69,7 @@ function useDeviceKind(): DeviceKind {
 
 interface LoadedItem { id: string; file: File; name: string; dataUrl: string; quality?: LocalQuality; }
 
-const SYS_LABEL: Record<SystemKind, string> = { angle: '角度系统', segment: '线段系统', number: '数理系统' };
+const SYS_LABEL: Record<SystemKind, string> = { angle: '角度系统', segment: '线段系统', numberline: '数轴系统', number: '数理系统' };
 
 function errText(e: { hint?: string; message?: string } | null | undefined): string {
   if (!e) return '';
@@ -763,7 +764,7 @@ export function App() {
               <div class="seg-row">
                 <span class="lbl">系统</span>
                 <div class="seg">
-                  {(['angle', 'segment', 'number'] as SystemKind[]).map(s => (
+                  {(['angle', 'segment', 'numberline', 'number'] as SystemKind[]).map(s => (
                     <button key={s} class={`seg-btn ${problem.system === s ? 'on' : ''}`} onClick={() => setProblem({ ...problem, system: s })}>{SYS_LABEL[s]}</button>
                   ))}
                 </div>
@@ -884,9 +885,14 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
   const [ghostIdx, setGhostIdx] = useState(0);
   const [showOrig, setShowOrig] = useState(false);
   const motion = script.motion && (script.motion.points.length || script.motion.segments.length || script.motion.angles.length) ? script.motion : null;
-  const [motionT, setMotionT] = useState<number>(motion ? motion.time.min : 0);
-  const [motionPlaying, setMotionPlaying] = useState(false);
+  const nlSpec = script.numberLine ?? null;
+  // 动态时间轴：角度/线段系统来自 ## 运动；数轴系统来自 ## 数轴 里的 @time
+  const timeDomain = problem.system === 'numberline' ? (nlSpec?.time ?? null) : (motion ? motion.time : null);
+  const [motionT, setMotionT] = useState<number>(timeDomain ? timeDomain.min : 0);
+  const prevTRef = useRef<number>(timeDomain ? timeDomain.min : 0);
   const [exporting, setExporting] = useState(false);
+  const step: Step | null = stepIdx >= 0 ? steps[stepIdx] : null;
+  const currentGhost = stepIdx < 0 && ghosts.length ? ghosts[Math.min(ghostIdx, ghosts.length - 1)] : null;
   const exportRef = useRef<HTMLDivElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const minStep = -1, maxStep = steps.length - 1;
@@ -905,26 +911,44 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
     }
   };
 
-  useEffect(() => { setStepIdx(-1); setGhostIdx(0); setShowOrig(false); setMotionT(motion ? motion.time.min : 0); setMotionPlaying(false); }, [solIdx]);
-  // 动态几何：按公式把 t 从 min 连续推到 max 再循环；任意时刻图上的点/线段/角都是公式在该 t 下的精确值
   useEffect(() => {
-    if (!motion || !motionPlaying) return;
-    const { min, max } = motion.time;
-    const span = max - min || 1;
-    const duration = Math.max(3000, Math.min(12000, span * 600));
+    setStepIdx(-1); setGhostIdx(0); setShowOrig(false);
+    const t0 = timeDomain ? timeDomain.min : 0;
+    setMotionT(t0); prevTRef.current = t0;
+  }, [solIdx]);
+  // 实时翻页动画：没有进度条、不能拖时间；翻到某一页时，如果这一页带 @anim t=…（或 @ghost … t=…，或步骤文字里写了 t=…），
+  // 就把动点/动角从上一页停留的时刻实时运动到这一页对应的时刻；不需要动的页保持不动。
+  useEffect(() => {
+    if (!timeDomain) return;
+    const { min, max } = timeDomain;
+    let target: number | undefined;
+    if (stepIdx < 0) {
+      if (typeof currentGhost?.t === 'number') target = currentGhost.t;
+    } else if (step) {
+      if (typeof step.animT === 'number') target = step.animT;
+      else {
+        const txt = [...step.conclusions.map(c => c.text), ...step.reasons.map(r => r.text)].join(' ');
+        const m = /(?:^|[^A-Za-z])t\s*[=＝]\s*(-?\d+(?:\.\d+)?)/.exec(txt);
+        if (m) target = Number(m[1]);
+      }
+    }
+    if (target === undefined || !Number.isFinite(target)) return;
+    target = Math.max(min, Math.min(max, target));
+    const from = Math.max(min, Math.min(max, prevTRef.current));
+    prevTRef.current = target;
+    if (Math.abs(target - from) < 1e-6) { setMotionT(target); return; }
+    const dur = Math.max(750, Math.min(2400, 750 + Math.abs(target - from) * 130));
     let raf = 0;
-    let last = performance.now();
-    let cur = motionT >= max - 1e-9 ? min : motionT;
+    const t0 = performance.now();
     const tick = (now: number) => {
-      cur += ((now - last) / duration) * span;
-      last = now;
-      if (cur >= max) cur = min + ((cur - min) % span);
-      setMotionT(cur);
-      raf = requestAnimationFrame(tick);
+      const k = Math.min(1, (now - t0) / dur);
+      const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      setMotionT(from + (target! - from) * e);
+      if (k < 1) raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [motion, motionPlaying]);
+  }, [stepIdx, ghostIdx, solIdx, currentGhost, step, timeDomain]);
   // 往下走时把“当前这一步”滚进视野；上面的旧步骤保留，不覆盖也不删除
   useEffect(() => {
     if (stepIdx < 0) return;
@@ -932,8 +956,6 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [stepIdx]);
 
-  const step: Step | null = stepIdx >= 0 ? steps[stepIdx] : null;
-  const currentGhost = stepIdx < 0 && ghosts.length ? ghosts[Math.min(ghostIdx, ghosts.length - 1)] : null;
   const ghostFigActive = useMemo(() => ghostFigIds(currentGhost, problem.figureSpec), [currentGhost, problem]);
   const ghostConds = useMemo(() => ghostCondIds(currentGhost, problem), [currentGhost, problem]);
   const cumOps: FigureOp[] = useMemo(() => steps.slice(0, Math.max(0, stepIdx + 1)).flatMap(s => s.figOps), [steps, stepIdx]);
@@ -989,7 +1011,7 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
   const onTouchStart = (e: TouchEvent) => {
     if (device === 'desktop') return;
     const el = e.target as HTMLElement | null;
-    if (el?.closest('input, textarea, select, button, a, .pager, .motion-bar')) { touchStart.current = null; return; }
+    if (el?.closest('input, textarea, select, button, a, .pager')) { touchStart.current = null; return; }
     if (e.touches.length !== 1) { touchStart.current = null; return; }
     const sx = e.touches[0].clientX;
     // 屏幕左右边缘留给系统/浏览器的返回手势，不从边缘开始翻页
@@ -1062,17 +1084,11 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
           <div class={`board ${problem.system === 'number' ? 'no-board' : ''}`}>
             {problem.system === 'number'
               ? <div class="figure-empty"><span>只做分步推导，不画图</span></div>
-              : <Figure spec={problem.figureSpec} activeIds={figActive} ops={cumOps} ghost={currentGhost} angleColors={allAngleColors} motion={motion} motionT={motionT} height={430} />}
+              : problem.system === 'numberline'
+                ? <NumberLine spec={nlSpec} t={motionT} height={430} />
+                : <Figure spec={problem.figureSpec} activeIds={figActive} ops={cumOps} ghost={currentGhost} angleColors={allAngleColors} motion={motion} motionT={motionT} height={430} />}
             {showOrig && originalImage && <img class="orig-overlay" src={originalImage} alt="原图（含手写涂画）" />}
           </div>
-          {motion && (
-            <div class="motion-bar">
-              <button class="link-btn motion-play" onClick={() => setMotionPlaying(v => !v)}>{motionPlaying ? '⏸ 暂停' : '▶ 动态演示'}</button>
-              <input class="motion-range" type="range" min={motion.time.min} max={motion.time.max} step={motion.time.step} value={motionT}
-                onInput={e => { setMotionPlaying(false); setMotionT(Number((e.target as HTMLInputElement).value)); }} aria-label="时间 t" />
-              <span class="motion-time">t = {motionT.toFixed(2)} {motion.time.unit}</span>
-            </div>
-          )}
           <div class="fig-tools">
             {originalImage && problem.hasFigure && (
               <button class="link-btn" onClick={() => setShowOrig(v => !v)}>{showOrig ? '收起原图' : '看原图'}</button>
@@ -1227,9 +1243,11 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
         </div>
       )}
       {/* 导出长图专用：终态图形（全部 @fig、无高亮），屏幕外渲染，仅供序列化 */}
-      {problem.system !== 'number' && problem.figureSpec && (
+      {problem.system !== 'number' && (problem.figureSpec || problem.system === 'numberline') && (
         <div ref={exportRef} class="export-only" aria-hidden="true">
-          <Figure spec={problem.figureSpec} ops={finalOps} angleColors={allAngleColors} motion={motion} motionT={motionT} height={300} />
+          {problem.system === 'numberline'
+            ? <NumberLine spec={nlSpec} t={motionT} height={300} />
+            : <Figure spec={problem.figureSpec} ops={finalOps} angleColors={allAngleColors} motion={motion} motionT={motionT} height={300} />}
         </div>
       )}
     </section>

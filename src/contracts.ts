@@ -1,5 +1,5 @@
 // 契约类型（对应方案 §6 / 附录 E、G、I）
-export type SystemKind = 'angle' | 'segment' | 'number';
+export type SystemKind = 'angle' | 'segment' | 'numberline' | 'number';
 export type InkSource = 'printed' | 'handwritten' | 'uncertain';
 
 export interface FigurePoint {
@@ -150,6 +150,8 @@ export interface GhostCard {
   fig?: string[];
   /** 这张思路卡关联的题目条件（C#）或前步（S#），播放时高亮题干/前步 */
   conds?: string[];
+  /** 动态题：这张思路卡对应的时刻 t（进入这张卡时动画实时运动到该时刻，不可拖进度条） */
+  t?: number;
 }
 export interface FigureOp { op: string; args: Record<string, string>; raw: string; line: number; }
 export interface CheckDecl { id: string; lets: string[]; expect: string; raw: string; line: number; }
@@ -164,6 +166,8 @@ export interface Step {
   notes: string[];
   /** 该步骤在 MathScript-MD 里的原文（从 ### S# 到本步最后一个非空行为止），仅工程模式展示 */
   raw?: string;
+  /** 动态题：本步对应的时刻 t（@anim t=…；或由步骤文字里的 t=… 推断），进入本步时动画运动到该时刻 */
+  animT?: number;
   line: number;
 }
 export interface ScriptMeta {
@@ -178,6 +182,22 @@ export interface ParsedScript {
   errors: Array<{ line: number; msg: string }>;
   /** `## 运动` 块：动态点/线段/角的公式（坐标单位与画布 viewBox 一致：x∈[0,1000], y∈[0,760]） */
   motion?: MotionSpec;
+  /** `## 数轴` 块：数轴系统（原点、正方向、单位长度）的轴、点、动点公式、线段 */
+  numberLine?: NumberLineSpec;
+}
+
+/** 数轴系统（数轴三要素：原点、正方向、单位长度；直线向两端无限延伸） */
+export interface NumberLineAxis {
+  min: number; max: number; origin: number; step: number; unit: number; line: number;
+}
+export interface NumberLinePointDef { id: string; at: string; label?: string; line: number; }
+export interface NumberLineSegDef { id: string; from: string; to: string; line: number; }
+export interface NumberLineSpec {
+  axis: NumberLineAxis;
+  time?: MotionTime;
+  params: Record<string, string>;
+  points: NumberLinePointDef[];
+  segments: NumberLineSegDef[];
 }
 
 // ---- 动态几何（## 运动）：把随时间变化的点、线段、角写成公式，再按公式做动画 ----

@@ -177,7 +177,7 @@ export const DEMO_MOTION_MD = `# 解法一 · 动角公式
 @meta group=动角公式 ease=1 easeNote="用 t 表示 ∠AOC，再代入 t = 8" knowledge=K_ANGLE,K_ANGLE_ADD,K_ALGEBRA_EXPR case=- answer="∠AOC=48°"
 
 ## 思路
-@ghost G1 "OC 从 OA 出发，每秒转过的角度一样；要求的是它转 t 秒后与 OA 的夹角。" fig=ray_OA,ray_OB,ray_OC,arc_AOC cond=C2 arc OA>OC "∠AOC" ; move A->C "t 秒"
+@ghost G1 "OC 从 OA 出发，每秒转过的角度一样；要求的是它转 t 秒后与 OA 的夹角。" fig=ray_OA,ray_OB,ray_OC,arc_AOC cond=C2 t=8 arc OA>OC "∠AOC" ; move A->C "t 秒"
 
 ## 运动
 @time 0..12 step=0.05 unit=s
@@ -190,12 +190,14 @@ export const DEMO_MOTION_MD = `# 解法一 · 动角公式
 ### S1 :recall
 ∵ C2 | 转过的角度 = 每秒转过的度数 × 时间
 @focus cond=C2
+@anim t=8
 ∴ 设运动时间为 $t$ 秒，则 $∠AOC = 6t°$（$0 ≤ t ≤ 12$）。
 @check K1 | let v=6; t=8; expect v*t=48
 
 ### S2 :conclude
 ∵ S1 | 把 t = 8 代入公式
 @focus cond=C3
+@anim t=8
 ∴ $∠AOC = 6 × 8 = 48°$。当 $t = 8$ 时，$∠AOC$ 的度数是 $48°$。
 @check K2 | let v=6; t=8; expect v*t=48
 `;

@@ -885,3 +885,15 @@ html[data-device="phone"] .seg-ui .seg-btn { min-height: 44px; }
 .ev-text { font-size: 13.5px; font-weight: 650; line-height: 1.5; }
 .ev-text.cond-ev { color: #1d4ed8; }
 .ev-text.fig-ev { color: #0f766e; }
+
+/* ---------- 数轴系统画板 ---------- */
+.nl-svg { background: #fff; }
+.nl-meta { font-family: var(--font); font-size: 15px; font-weight: 500; fill: #6b6b70; }
+.nl-time { font-family: var(--font); font-size: 17px; font-weight: 600; fill: #1d4ed8; }
+.nl-tick-label { font-family: var(--font); font-size: 16px; font-weight: 500; fill: #3f3f46; }
+.nl-tick-label.is-origin { font-weight: 700; fill: #1d1d1f; }
+.nl-unit-label { font-family: var(--font); font-size: 13px; font-weight: 500; fill: #6b6b70; }
+.nl-point-label { font-family: var(--font); font-size: 28px; font-weight: 600; font-style: italic; paint-order: stroke; stroke: #fff; stroke-width: 7px; stroke-linejoin: round; }
+.nl-point-value { font-family: var(--font); font-size: 17px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+.nl-seg-label { font-family: var(--font); font-size: 16px; font-weight: 600; fill: #0f766e; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+.nl-err { font-family: var(--font); font-size: 14px; fill: #b91c1c; }

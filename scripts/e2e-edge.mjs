@@ -198,24 +198,16 @@ try {
   ok('电脑 1280×900：归类 desktop；首页四入口 4 列、无悬浮箭头、保留拖拽/Ctrl+V 提示', deskHome.device === 'desktop' && deskHome.n === 4 && deskHome.gridCols === 4 && deskHome.side === 0 && deskHome.drop.includes('Ctrl+V') && deskHome.drop.length <= 27, JSON.stringify(deskHome).slice(0, 200));
   ok('初始页极简：无标题/状态胶囊/说明段落，只有交互入口；每条交互说明 ≤27 字', deskHome.extras === 0 && deskHome.smalls.length === 4 && deskHome.maxSmall <= 27 && deskHome.drop.length <= 27, JSON.stringify({ extras: deskHome.extras, maxSmall: deskHome.maxSmall, dropLen: deskHome.drop.length }));
 
-  // 1b) 动态演示：## 运动 公式驱动动画（t 滑块 / 播放 / 暂停）
+  // 1b) 动态演示：翻页触发的实时动画（已去掉进度条/播放按钮/拖时间；进入思路卡 t=8 时自动从 0 实时运动到 8）
   await ev(clickText('看动态演示'));
-  ok('动态演示进入播放器（出现 动态演示 时间条）', await waitFor(`!!document.querySelector('.motion-bar') && document.querySelectorAll('.board .motion-point').length === 1`));
-  const m0 = await ev(`(() => { const a = document.querySelector('.board .motion-angle'); return { deg: a?.getAttribute('data-deg') || '', text: a?.querySelector('.motion-angle-label')?.textContent || '', time: document.querySelector('.motion-time')?.textContent || '', segs: document.querySelectorAll('.board .motion-seg').length, pts: document.querySelectorAll('.board .motion-point').length }; })()`);
-  ok('运动初始 t=0：动点 C、线段 OC、∠AOC=0.0° 都在图上', m0.pts === 1 && m0.segs === 1 && m0.deg === '0.0' && m0.text.includes('∠AOC = 0.0°') && m0.time.includes('0.00'), JSON.stringify(m0));
-  const setT = `(() => { const r = document.querySelector('.motion-range'); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(r, '8'); r.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
-  await ev(setT); await sleep(300);
-  const m8 = await ev(`(() => { const p = document.querySelector('.board .motion-point'); const a = document.querySelector('.board .motion-angle'); const sg = document.querySelector('.board .motion-seg'); return { x: Number(p?.getAttribute('data-x')), y: Number(p?.getAttribute('data-y')), deg: a?.getAttribute('data-deg') || '', text: a?.querySelector('.motion-angle-label')?.textContent || '', time: document.querySelector('.motion-time')?.textContent || '', x2: Number(sg?.getAttribute('x2')), y2: Number(sg?.getAttribute('y2')) }; })()`);
-  ok('把 t 填成 8：C 坐标 = 公式值（581.03, 287.88），∠AOC 自动算出 48.0°，线段 OC 端点同步', Math.abs(m8.x - 581.03) < 0.02 && Math.abs(m8.y - 287.88) < 0.02 && m8.deg === '48.0' && m8.text.includes('∠AOC = 48.0°') && m8.time.includes('8.00') && Math.abs(m8.x2 - m8.x) < 0.02 && Math.abs(m8.y2 - m8.y) < 0.02, JSON.stringify(m8));
-  await ev(clickText('动态演示')); await sleep(550);
-  const mt1 = await ev(`({ time: document.querySelector('.motion-time')?.textContent || '', pause: document.body.innerText.includes('暂停') })`);
-  await sleep(450);
-  const mt2 = await ev(`document.querySelector('.motion-time')?.textContent || ''`);
-  await ev(clickText('暂停')); await sleep(120);
-  const mt3 = await ev(`document.querySelector('.motion-time')?.textContent || ''`);
-  await sleep(300);
-  const mt4 = await ev(`document.querySelector('.motion-time')?.textContent || ''`);
-  ok('点「动态演示」按公式连续运动（t 递增），暂停后停住', mt1.pause && mt1.time !== m0.time && mt1.time !== mt2 && mt2 !== mt3 && mt3 === mt4, JSON.stringify({ a: mt1.time, b: mt2, c: mt3, d: mt4 }));
+  ok('动态演示进入播放器：没有进度条/播放按钮（不能拖进度，改成翻页驱动）', await waitFor(`!!document.querySelector('.board .motion-point') && !document.querySelector('.motion-bar') && !document.querySelector('.motion-range') && !document.querySelector('.motion-play') && !document.querySelector('.solve input[type=range]')`));
+  const mReached = await waitFor(`document.querySelector('.board .motion-angle')?.getAttribute('data-deg') === '48.0'`, 6000, 150);
+  const m8 = await ev(`(() => { const p = document.querySelector('.board .motion-point'); const a = document.querySelector('.board .motion-angle'); const sg = document.querySelector('.board .motion-seg'); return { x: Number(p?.getAttribute('data-x')), y: Number(p?.getAttribute('data-y')), deg: a?.getAttribute('data-deg') || '', text: a?.querySelector('.motion-angle-label')?.textContent || '', segs: document.querySelectorAll('.board .motion-seg').length, pts: document.querySelectorAll('.board .motion-point').length, x2: Number(sg?.getAttribute('x2')), y2: Number(sg?.getAttribute('y2')) }; })()`);
+  ok('进入思路卡（t=8）后自动实时运动到 t=8：C 坐标 = 公式值（581.03, 287.88），∠AOC=48.0°，线段 OC 同步', mReached && m8.pts === 1 && m8.segs === 1 && Math.abs(m8.x - 581.03) < 0.02 && Math.abs(m8.y - 287.88) < 0.02 && m8.deg === '48.0' && m8.text.includes('∠AOC = 48.0°') && Math.abs(m8.x2 - m8.x) < 0.02 && Math.abs(m8.y2 - m8.y) < 0.02, JSON.stringify(m8));
+  // 翻页驱动：下一步 S1（@anim t=8）仍停在 8；全程没有时间滑块
+  await ev(`(() => { const b = document.querySelector('.pager-btn.next'); b?.click(); return true; })()`); await sleep(900);
+  const afterPage = await ev(`(() => ({ deg: document.querySelector('.board .motion-angle')?.getAttribute('data-deg') || '', solving: !!document.querySelector('.solve .step-stage.current'), bars: document.querySelectorAll('.motion-bar, .motion-range, .solve input[type=range]').length }))()`);
+  ok('翻页（→）进入下一步后仍按公式停在 t=8 的 48.0°，且全程没有时间滑块', afterPage.deg === '48.0' && afterPage.solving && afterPage.bars === 0, JSON.stringify(afterPage));
   await ev(clickText('换一道题')); await sleep(400);
   ok('动态演示后可返回首页', await waitFor(`document.body.innerText.includes('看示例题') && document.body.innerText.includes('看动态演示')`));
 
@@ -429,6 +421,34 @@ try {
   await ev(clickText('清空本机历史')); await sleep(300);
   ok('清空本机历史后显示空态', (await ev(`document.querySelector('.sheet')?.innerText || ''`)).includes('还没有记录') && (await ev(`localStorage.getItem('mathagent.history.v1') === null`)));
   await ev(`document.querySelector('.sheet-backdrop')?.click(); true`); await sleep(300);
+
+  // 6b) 数轴系统：## 数轴 实时渲染（刻度/原点 0/正方向箭头/点与动点），翻页 @anim t=3 动点动画，无进度条
+  {
+    const nlMdE2E = `# 解法一 · 数轴动点\n@meta group=数轴 ease=1 easeNote="用数轴表示动点" knowledge= case=- answer="3"\n## 数轴\n@axis min=-5 max=5 origin=0 step=1 unit=1\n@time 0..4 step=0.05 unit=s\n@param v=2\n@point A at=-3 label="A"\n@point B at=2 label="B"\n@point P at="-3 + v*t" label="P"\n@seg A,P\n## 步骤\n### S1 :conclude\n∵ C1 | 点P从A出发以每秒2个单位向右运动\n@focus cond=C1\n@anim t=3\n∴ 当 t = 3 时，点 P 表示的数是 3。\n@check K1 | let a=-3; v=2; t=3; expect a+v*t=3\n`;
+    const nlItem = { id: 'e2e-nl-1', ts: Date.now(), stem: '数轴上点A表示-3，点P从A出发以每秒2个单位向右运动，当t=3时点P表示什么数？', system: 'numberline', answer: '3',
+      problem: { stem: '数轴上点A表示-3，点P从A出发以每秒2个单位向右运动，当t=3时点P表示什么数？', conditions: [{ id: 'C1', text: '点P从A出发以每秒2个单位向右运动', kind: 'given', quote: '', source: 'text' }], subQuestions: [{ id: 'Q1', label: '', text: '当t=3时点P表示什么数？', quote: '', figureMode: 'deriveOwn', usesGivenFigure: false }], system: 'numberline', hasFigure: false, figureSpec: null, figureMode: 'deriveOwn' },
+      solutions: [{ name: '解法一 · 数轴动点', group: '数轴', ease: 1, easeNote: '用数轴表示动点', caseName: '-', answer: '3', md: nlMdE2E }] };
+    await ev(`localStorage.setItem('mathagent.history.v1', ${JSON.stringify(JSON.stringify([nlItem]))}); true`);
+    await navigate(fileUrl('dist/index.html'));
+    await waitFor(`document.body.innerText.includes('看示例题')`);
+    await ev(clickText('历史')); await sleep(350);
+    const histNl = await ev(`document.querySelector('.sheet')?.innerText.slice(0, 260) || ''`);
+    ok('历史抽屉显示数轴系统记录', histNl.includes('数轴系统') && histNl.includes('数轴上点A'));
+    await ev(`document.querySelector('.hist-main')?.click(); true`);
+    const nlShown = await waitFor(`!!document.querySelector('.board .nl-svg')`, 6000);
+    const nlInfo = await ev(`(() => ({ svg: !!document.querySelector('.board .nl-svg'), ticks: document.querySelectorAll('.board .nl-tick').length, origin: document.querySelector('.board .nl-tick-label.is-origin')?.textContent || '', arrow: !!document.querySelector('.board #nl-arrow'), meta: document.querySelector('.board .nl-meta')?.textContent || '', segs: document.querySelectorAll('.board .nl-seg').length, pts: [...document.querySelectorAll('.board .nl-point')].map(e => ({ id: e.getAttribute('data-point-id'), v: e.getAttribute('data-value') })), sliders: document.querySelectorAll('.motion-bar, .motion-range, .solve input[type=range]').length }))()`);
+    const p0 = nlInfo.pts.find(p => p.id === 'P');
+    ok('数轴系统画板：刻度 11 个、原点 0、正方向箭头、单位长度说明、A=-3/B=2/P=-3、距离线段，且没有进度条', nlShown && nlInfo.ticks === 11 && nlInfo.origin === '0' && nlInfo.arrow && nlInfo.meta.includes('原点 0') && nlInfo.meta.includes('正方向向右') && nlInfo.meta.includes('单位长度 1') && nlInfo.segs === 1 && nlInfo.pts.length === 3 && nlInfo.pts.find(p => p.id === 'A')?.v === '-3' && nlInfo.pts.find(p => p.id === 'B')?.v === '2' && p0?.v === '-3' && nlInfo.sliders === 0, JSON.stringify(nlInfo).slice(0, 300));
+    // 数轴步页：初始在思路阶段（没有思路卡 → 不动，t=min=0）；点底部圆点翻到 S1（@anim t=3）→ 动点 P 实时运动到 3
+    await ev(lastDot); 
+    const pMoved = await waitFor(`document.querySelector('.board .nl-point[data-point-id="P"]')?.getAttribute('data-value') === '3'`, 5000, 120);
+    const nlAfter = await ev(`(() => ({ cur: document.querySelector('.step-stage.current')?.getAttribute('data-sid') || '', pv: document.querySelector('.board .nl-point[data-point-id="P"]')?.getAttribute('data-value') || '', time: document.querySelector('.board .nl-time')?.textContent || '', seg: document.querySelector('.board .nl-seg-label')?.textContent || '' }))()`);
+    ok('翻到步骤页（@anim t=3）：数轴上动点 P 实时运动到 3，距离变成 6，t=3.00，无进度条', pMoved && nlAfter.cur === 'S1' && nlAfter.pv === '3' && nlAfter.time.includes('3.00') && nlAfter.seg.includes('距离 = 6'), JSON.stringify(nlAfter));
+    await ev(clickText('换一道题')); await sleep(300);
+    await ev(clickText('历史')); await sleep(300);
+    await ev(clickText('清空本机历史')); await sleep(250);
+    await ev(`document.querySelector('.sheet-backdrop')?.click(); true`); await sleep(250);
+  }
 
   // 7) 上传图片 → 预览（本地清晰度软提示）→ 开始识别：随缘池无 Key → KeySheet，且没有任何外部网络请求
   const netBefore = await ev(`performance.getEntriesByType('resource').map(r => r.name).filter(n => /^https?:/.test(n))`);

@@ -165,14 +165,20 @@ export function gate(ocr: OCRResult, local: LocalQuality, retakeCount: number, r
 // ---------- 路由（本地兜底 + 模型确认） ----------
 export function routeSystem(problem: Pick<Problem, 'stem' | 'conditions' | 'figureSpec'>): SystemKind {
   const t = [problem.stem, ...problem.conditions.map(c => c.text)].join(' ');
+  const figText = JSON.stringify(problem.figureSpec ?? {});
+  // 数轴判定：数轴三要素（原点 / 正方向 / 单位长度）以及刻度、箭头、用点表示数等，命中任意一个就归数轴系统
+  const axisInText = /数轴|原点|正方向|单位长度|刻度|表示数|相反数|绝对值|向右为正|向左为负|点\s*[A-Z]\s*(?:表示|对应)|标出|数轴上/.test(t);
+  const axisInFig = /数轴|原点|正方向|单位长度|刻度|箭头|numberline|number_line/i.test(figText);
+  const strongAngle = /∠|角平分线|余角|补角|对顶角|°/.test(t);
+  if ((axisInText || axisInFig) && !strongAngle) return 'numberline';
   const angle = (t.match(/∠|角平分线|余角|补角|度|°|动角|旋转|方位角|射线/g) ?? []).length;
   const seg = (t.match(/线段|中点|延长线|cm|厘米|动点|速度|路程/g) ?? []).length;
-  if (/数轴|绝对值|方程|化简|求值|整式|有理数|计算|应用题|个|元|小时|行程|工程/.test(t) && !/∠|角平分线|线段|中点/.test(t)) return 'number';
   if (angle > seg) return 'angle';
   if (seg > angle) return 'segment';
   if (/∠|角/.test(t)) return 'angle';
   if (/线段|中点/.test(t)) return 'segment';
-  return 'number';
+  // 其余（新定义、数理、方程、绝对值、有理数、应用题…）尽量都用数轴画图讲解
+  return 'numberline';
 }
 
 // ---------- 管线调用 ----------

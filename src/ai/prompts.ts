@@ -98,6 +98,18 @@ export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: b
   const sysRules: Record<SystemKind, string> = {
     angle: `本系统是角度系统。可用 @fig 图形指令；图形元素 id 由原图与模板决定（点 pt_X、射线 ray_OA、线段 seg_AB、角弧 arc_AOB、角平分线 bisector_OM、标签 label_*）。有原图时只能用 figureSpec 里已有的点/线/弧/角；不要发明原图没有的线或另一种位置的图。`,
     segment: `本系统是线段系统。可用 @fig 图形指令；元素 id：点 pt_X、线段 seg_AB、等长刻度、点徽标。有原图时只能用 figureSpec 里已有的元素。`,
+    numberline: `本系统是数轴系统（数轴三要素：规定了原点、正方向和单位长度的直线叫数轴；向右为正方向，原点表示 0，单位长度统一）。
+**必须写「## 数轴」块**（放在「## 步骤」之前，可放在「## 思路」之后），用公式把数轴、点、动点、点间距离画出来，画板会实时渲染：
+## 数轴
+@axis min=-8 max=8 origin=0 step=1 unit=1
+@time 0..6 step=0.05 unit=s
+@param v=2
+@point A at=-3 label="A"
+@point B at=2 label="B"
+@point P at="-3 + v*t" label="P"
+@seg A,B
+@seg A,P
+说明：@axis 规定数轴范围、原点、刻度间隔、单位长度（横轴向右为正方向，自动画箭头与刻度数字）；@point 的 at 是关于 t 和 @param 的公式（静态点写数字，如 at=-3；动点写公式，如 at="-3 + 2*t"；点 id 用字母，label 是显示名）；@seg A,B 画两点间的距离；有动点时必须写 @time min..max。**数轴系统禁止使用 @fig 画角/射线（arc/ray 等）和 @focus fig=**，图形全部由「## 数轴」生成；∵ / ∴ / @focus cond=… / @check 照常；不需要 @ghost 思路卡（写了也只看文字旁白，不画角度图）。`,
     number: `本系统是数理系统：绝对不允许使用 @fig、@ghost、@focus fig=；只写 ∵ / ∴ / @focus cond=… / @check。`,
   };
   return `请解这道数学题并输出 JSON（不要代码围栏）。系统：${system}。
@@ -125,6 +137,8 @@ ${(subQuestions && subQuestions.length > 1) ? `【本题有 ${subQuestions.lengt
 - 每个 ∵ 的引用必须真实存在：C# 来自题目条件；S# 必须是之前的步骤；K_*/M_* 必须在上面的允许清单里；fig:xxx 必须存在于图形元素（无图时不要写 fig:）。
 - 每个 ∵ 只要引用了条件或图上证据，就必须在该步写 @focus cond=… fig=…（把 ∵ 里引用的 C#/fig 全部列上，可多不可少）。**高亮规则**：@focus cond= 里的条件在题干里高亮；@focus fig=（以及 ∵ 里的 fig:xxx、本步 @fig arc/label/pulse 的目标）对应的角/线段/射线在图上高亮，图上其余角度与线段自动变暗；引用一个角（如 arc_AOC）会自动连同它的两条边与顶点一起高亮。
 - 思路卡（@ghost）：每张卡必须写 fig=（这张卡涉及的图上元素：ray_XX、seg_XX、arc_XYZ、pt_X，用逗号分隔）和 cond=（这张卡对应的题目条件 C#，可多个）；播放思路动画时，题干里对应条件与图上对应角度/线段会同步高亮（其余变暗），并在卡片下方显示「依据」。例如：@ghost G1 "OC 把 ∠AOB 分成两个角。" fig=ray_OA,ray_OC,ray_OB,arc_AOB cond=C1,C2 arc OA>OC "∠AOC" ; arc OC>OB "∠BOC"。fig= / cond= 写在旁白之后、绘图 op 之前。
+- **动态题的分步动画（没有进度条，翻到哪一页就实时动到哪一时刻）**：每个解法必须在「## 步骤」之前写「## 运动」把**所有会动的东西**写成关于 t 的公式（见下）；**每一张思路卡（@ghost）都要写 t=数值**（这张卡对应的关键时刻，如 t=3、t=6），进入这张卡时图形会从上一页的时刻实时运动到 t；**每一个含运动或代入了 t 的步骤都要在该步写 @anim t=数值**（如 @anim t=6），进入这一步时同样实时运动到该时刻；不需要动的步骤不要写 @anim。求「动角/动点运动到某位置（如三等分点、平分线、重合、停止）」需要分类讨论时：每个关键位置各写一张思路卡，各写自己的 t=…，用 split AOB:3（画两条虚线三等分线）或 arc 标出此时的关键角/位置，并在旁白里提醒「这里要分类讨论」；后面的思路卡再运动到下一个位置（如另一个三等分点、另一侧）。例：@ghost G1 "OC 转到 ∠AOB 的三等分线，注意分类讨论。" fig=ray_OA,ray_OB,ray_OC,arc_AOB cond=C2 t=2 arc OA>OC "∠AOC" ; split AOB:3
+- 没有任何运动、也没有代入 t 的普通题不要写 @anim / t=。
 - 每个含具体数值的 ∴ 结论所在步骤都必须有 @check（let 子句算一遍再 expect）。@check 的变量用字母；不要用未赋值变量。
 - 不得出现未学知识或超纲术语（如三角形内角和、勾股定理、对顶角、邻角互补等，除非在允许清单）。
 - 角度/线段系统：按题目意图给出 1–3 种自然存在的解法（不同思路，不硬凑；只有一种就只给一种）；每个解法 ease 1 最直观、2 较稳、3 换思路。解法之间最终答案必须一致。

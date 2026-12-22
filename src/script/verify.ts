@@ -1,6 +1,6 @@
 import type { ParsedScript, Problem, SystemKind } from '../contracts';
 import { KB, FORBIDDEN_TERMS } from '../data/kb';
-import { validateMotion } from '../render/motion';
+import { evalFormula, motionEnv, validateMotion } from '../render/motion';
 
 export interface Issue { level: 'error' | 'warn'; code: string; line?: number; msg: string; }
 export interface CheckResult { id: string; ok: boolean; detail: string; line: number; }
@@ -197,10 +197,17 @@ export function verifyScript(script: ParsedScript, problem: Problem, opts: Verif
       }
     }
 
-    // 数理系统禁止图形工具
-    if (opts.system === 'number') {
-      if (st.figOps.length) err('E_SYSTEM_FORBIDDEN_TOOL', `${st.sid}：数理系统不允许 @fig`, st.line);
-      if (st.focus?.fig.length) err('E_SYSTEM_FORBIDDEN_TOOL', `${st.sid}：数理系统不允许 @focus fig=`, st.focus.line);
+    // 数理系统 / 数轴系统禁止角度、线段那套 @fig 图形工具（数轴的图由 ## 数轴 生成）
+    if (opts.system === 'number' || opts.system === 'numberline') {
+      const sysName = opts.system === 'numberline' ? '数轴系统' : '数理系统';
+      if (st.figOps.length) err('E_SYSTEM_FORBIDDEN_TOOL', `${st.sid}：${sysName}不允许 @fig`, st.line);
+      if (st.focus?.fig.length) err('E_SYSTEM_FORBIDDEN_TOOL', `${st.sid}：${sysName}不允许 @focus fig=`, st.focus.line);
+    }
+    // 动态题：@anim t=… 必须落在时间范围内
+    if (typeof st.animT === 'number') {
+      const td = script.numberLine?.time ?? script.motion?.time;
+      if (!td) err('E_ANIM_BAD', `${st.sid}：写了 @anim t=${st.animT}，但脚本没有时间轴（## 运动 / ## 数轴 里的 @time）`, st.line);
+      else if (st.animT < td.min - 1e-9 || st.animT > td.max + 1e-9) err('E_ANIM_BAD', `${st.sid}：@anim t=${st.animT} 超出时间范围 ${td.min}..${td.max}`, st.line);
     }
 
     // 超纲禁词扫描
@@ -284,18 +291,50 @@ export function verifyScript(script: ParsedScript, problem: Problem, opts: Verif
       if ((m = /^pt_([A-Za-z])$/.exec(id))) return motionIds.has(m[1]);
       return false;
     };
-    for (const f of g.fig ?? []) if (!hasFigOrMotion(f.replace(/^fig:/, ''))) err('E_GHOST_FIG', `@ghost ${g.id} 的 fig= 引用了图上不存在的元素 ${f}`, g.line);
+    if (opts.system !== 'numberline') {
+      for (const f of g.fig ?? []) if (!hasFigOrMotion(f.replace(/^fig:/, ''))) err('E_GHOST_FIG', `@ghost ${g.id} 的 fig= 引用了图上不存在的元素 ${f}`, g.line);
+    }
     for (const c of g.conds ?? []) {
       if (/^C\d+$/.test(c)) { if (!condIds.has(c)) err('E_GHOST_COND', `@ghost ${g.id} 的 cond= 引用了不存在的条件 ${c}`, g.line); }
     }
   }
 
-  // ## 运动：公式必须可代入求值、点引用必须存在；数理系统禁止动态画板
+  // ## 运动：公式必须可代入求值、点引用必须存在；数理系统 / 数轴系统禁止角度线段的动态画板
   if (script.motion) {
-    if (opts.system === 'number') {
-      err('E_SYSTEM_FORBIDDEN_TOOL', '数理系统禁止使用 @move / 动态画板公式', script.motion.time.line);
+    if (opts.system === 'number' || opts.system === 'numberline') {
+      err('E_SYSTEM_FORBIDDEN_TOOL', `${opts.system === 'numberline' ? '数轴系统' : '数理系统'}禁止使用角度/线段那套 @move / ## 运动（数轴请用 ## 数轴）`, script.motion.time.line);
     } else {
       for (const m of validateMotion(script.motion, scene)) err('E_MOTION_BAD', `动态几何：${m}`, script.motion.time.line);
+    }
+  }
+
+  // ## 数轴：校验点公式、线段引用、时间范围；数轴系统缺数轴只提示不拦截（模型可能只做了文字推导）
+  const nl = script.numberLine;
+  if (nl) {
+    const td = nl.time;
+    const samples = td ? [td.min, (td.min + td.max) / 2, td.max] : [0];
+    const ids = new Set(nl.points.map(p => p.id));
+    for (const sg of nl.segments) {
+      if (!ids.has(sg.from)) err('E_NL_BAD', `数轴 @seg 引用了不存在的点 ${sg.from}`, sg.line);
+      if (!ids.has(sg.to)) err('E_NL_BAD', `数轴 @seg 引用了不存在的点 ${sg.to}`, sg.line);
+    }
+    for (const t of samples) {
+      let env: Record<string, number>;
+      try { env = motionEnv({ time: { min: t, max: t + 1, step: 0.1, unit: 's', line: nl.axis.line }, params: nl.params, points: [], segments: [], angles: [] }, t); }
+      catch (e) { err('E_NL_BAD', `数轴 @param 有误：${(e as Error).message}`, nl.axis.line); break; }
+      for (const p of nl.points) {
+        try { const v = evalFormula(String(p.at), env); if (!Number.isFinite(v)) throw new Error('不是有限数'); }
+        catch (e) { err('E_NL_BAD', `数轴点 ${p.id} 的 at="${p.at}" 无法求值（t=${t}）：${(e as Error).message}`, p.line); }
+      }
+    }
+  } else if (opts.system === 'numberline') {
+    warn('E_NL_MISSING', '数轴系统建议写「## 数轴」块把数轴、点画出来（当前脚本没有，画板会显示为空）');
+  }
+  // 动态思路卡的 t 也要在时间范围内
+  const gTd = nl?.time ?? script.motion?.time;
+  for (const g of script.ghosts) {
+    if (typeof g.t === 'number' && gTd && (g.t < gTd.min - 1e-9 || g.t > gTd.max + 1e-9)) {
+      err('E_ANIM_BAD', `@ghost ${g.id} 的 t=${g.t} 超出时间范围 ${gTd.min}..${gTd.max}`, g.line);
     }
   }
 
