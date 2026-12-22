@@ -4,7 +4,7 @@ import { useMemo } from 'preact/hooks';
 import type { NumberLineSpec } from '../contracts';
 import { evalFormula } from '../render/motion';
 
-const W = 1000, H = 340, AXIS_Y = 190, LEFT = 72, RIGHT = 928;
+const W = 1000, H = 420, AXIS_Y = 195, LEFT = 72, RIGHT = 928;
 const COLORS = ['#1d4ed8', '#0f766e', '#b45309', '#be185d', '#6d28d9', '#15803d'];
 
 function fmt(n: number): string {
@@ -77,15 +77,15 @@ export function NumberLine({ spec, t, height = 300 }: { spec?: NumberLineSpec | 
           </marker>
         </defs>
         {/* 顶部说明：数轴三要素（原点、正方向、单位长度） */}
-        <text x={24} y={30} class="nl-meta">数轴：原点 {fmt(axis.origin)} · 正方向向右 · 单位长度 {fmt(step)}</text>
+        <text x={24} y={30} class="nl-meta">数轴：原点 {fmt(axis.origin)} · 正方向向右 · 单位长度 {fmt(axis.unit)}</text>
         {spec.time && <text x={W - 24} y={30} text-anchor="end" class="nl-time">t = {curT.toFixed(2)} {spec.time.unit}</text>}
         {/* 单位长度示意（原点 → 原点+单位） */}
-        {originIn && axis.origin + step <= axis.max + 1e-9 && (
+        {originIn && axis.origin + axis.unit <= axis.max + 1e-9 && (
           <g class="nl-unit">
-            <line x1={xOf(axis.origin)} y1={62} x2={xOf(axis.origin + step)} y2={62} stroke="#6b6b70" stroke-width="1.6" />
+            <line x1={xOf(axis.origin)} y1={62} x2={xOf(axis.origin + axis.unit)} y2={62} stroke="#6b6b70" stroke-width="1.6" />
             <line x1={xOf(axis.origin)} y1={56} x2={xOf(axis.origin)} y2={68} stroke="#6b6b70" stroke-width="1.6" />
-            <line x1={xOf(axis.origin + step)} y1={56} x2={xOf(axis.origin + step)} y2={68} stroke="#6b6b70" stroke-width="1.6" />
-            <text x={(xOf(axis.origin) + xOf(axis.origin + step)) / 2} y={52} text-anchor="middle" class="nl-unit-label">单位长度 {fmt(step)}</text>
+            <line x1={xOf(axis.origin + axis.unit)} y1={56} x2={xOf(axis.origin + axis.unit)} y2={68} stroke="#6b6b70" stroke-width="1.6" />
+            <text x={(xOf(axis.origin) + xOf(axis.origin + axis.unit)) / 2} y={52} text-anchor="middle" class="nl-unit-label">单位长度 {fmt(axis.unit)}</text>
           </g>
         )}
         {/* 数轴直线 + 正方向箭头（向右） */}
@@ -105,7 +105,7 @@ export function NumberLine({ spec, t, height = 300 }: { spec?: NumberLineSpec | 
         {originIn && <circle cx={zeroX} cy={AXIS_Y} r="4" fill="#1d1d1f" />}
         {/* 两点间线段（距离） */}
         {segs.map((s, i) => {
-          const y = AXIS_Y + 72 + i * 34;
+          const y = AXIS_Y + 92 + i * 34;
           const x1 = Math.min(s.xa, s.xb), x2 = Math.max(s.xa, s.xb);
           return (
             <g key={`seg-${i}`} class="nl-seg">

@@ -266,7 +266,9 @@ export function verifyScript(script: ParsedScript, problem: Problem, opts: Verif
   for (const c of checks) if (!c.ok) err('E_CHECK_FAILED', `@check ${c.id} 复算失败（${c.detail}）`, c.line);
 
   // 旁白不得含真实数据（@ghost 旁白/标签中的数字 + 单位/度，split :2 等除外）
+  // 数轴系统与带 t= 的动态思路卡允许出现时刻/位置（如 t=2、2 秒）来提示当前运动到的关键时刻
   for (const g of script.ghosts) {
+    if (opts.system === 'numberline' || typeof g.t === 'number') continue;
     const texts = [g.caption, ...g.ops.map(o => (o.match(/"[^"]*"/g) ?? []).join(' '))];
     for (const t of texts) {
       if (/\d+(\.\d+)?\s*(°|度|cm|mm|厘米|米|秒|s\b|个|元)/.test(t)) err('E_GHOST_DATA', `@ghost ${g.id} 旁白/标签含真实数据：${t}`, g.line);
@@ -291,9 +293,7 @@ export function verifyScript(script: ParsedScript, problem: Problem, opts: Verif
       if ((m = /^pt_([A-Za-z])$/.exec(id))) return motionIds.has(m[1]);
       return false;
     };
-    if (opts.system !== 'numberline') {
-      for (const f of g.fig ?? []) if (!hasFigOrMotion(f.replace(/^fig:/, ''))) err('E_GHOST_FIG', `@ghost ${g.id} 的 fig= 引用了图上不存在的元素 ${f}`, g.line);
-    }
+    for (const f of g.fig ?? []) if (!hasFigOrMotion(f.replace(/^fig:/, ''))) err('E_GHOST_FIG', `@ghost ${g.id} 的 fig= 引用了图上不存在的元素 ${f}`, g.line);
     for (const c of g.conds ?? []) {
       if (/^C\d+$/.test(c)) { if (!condIds.has(c)) err('E_GHOST_COND', `@ghost ${g.id} 的 cond= 引用了不存在的条件 ${c}`, g.line); }
     }

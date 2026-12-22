@@ -1,4 +1,4 @@
-// 真实浏览器端到端冒烟（Microsoft Edge headless + CDP，file:// 打开 dist/index.html）
+﻿// 真实浏览器端到端冒烟（Microsoft Edge headless + CDP，file:// 打开 dist/index.html）
 // 用法：npm run build 之后执行 `node scripts/e2e-edge.mjs`（或 npm run e2e）
 // 需要本机装有 Edge（或设置环境变量 EDGE_PATH 指向 chrome/msedge 可执行文件）。
 // 覆盖：首次向导 → 免费额度随缘 → file:// 持久化 → 示例播放(@ghost / @fig / 复算 / 多解法 / 左右翻页按钮 / 底部圆点进度)
@@ -198,16 +198,31 @@ try {
   ok('电脑 1280×900：归类 desktop；首页四入口 4 列、无悬浮箭头、保留拖拽/Ctrl+V 提示', deskHome.device === 'desktop' && deskHome.n === 4 && deskHome.gridCols === 4 && deskHome.side === 0 && deskHome.drop.includes('Ctrl+V') && deskHome.drop.length <= 27, JSON.stringify(deskHome).slice(0, 200));
   ok('初始页极简：无标题/状态胶囊/说明段落，只有交互入口；每条交互说明 ≤27 字', deskHome.extras === 0 && deskHome.smalls.length === 4 && deskHome.maxSmall <= 27 && deskHome.drop.length <= 27, JSON.stringify({ extras: deskHome.extras, maxSmall: deskHome.maxSmall, dropLen: deskHome.drop.length }));
 
-  // 1b) 动态演示：翻页触发的实时动画（已去掉进度条/播放按钮/拖时间；进入思路卡 t=8 时自动从 0 实时运动到 8）
+  // 1b) 动态示例：数轴系统「数轴上的半生线段」——翻页触发的数轴实时动画（无进度条/播放按钮，不能拖时间）
   await ev(clickText('看动态演示'));
-  ok('动态演示进入播放器：没有进度条/播放按钮（不能拖进度，改成翻页驱动）', await waitFor(`!!document.querySelector('.board .motion-point') && !document.querySelector('.motion-bar') && !document.querySelector('.motion-range') && !document.querySelector('.motion-play') && !document.querySelector('.solve input[type=range]')`));
-  const mReached = await waitFor(`document.querySelector('.board .motion-angle')?.getAttribute('data-deg') === '48.0'`, 6000, 150);
-  const m8 = await ev(`(() => { const p = document.querySelector('.board .motion-point'); const a = document.querySelector('.board .motion-angle'); const sg = document.querySelector('.board .motion-seg'); return { x: Number(p?.getAttribute('data-x')), y: Number(p?.getAttribute('data-y')), deg: a?.getAttribute('data-deg') || '', text: a?.querySelector('.motion-angle-label')?.textContent || '', segs: document.querySelectorAll('.board .motion-seg').length, pts: document.querySelectorAll('.board .motion-point').length, x2: Number(sg?.getAttribute('x2')), y2: Number(sg?.getAttribute('y2')) }; })()`);
-  ok('进入思路卡（t=8）后自动实时运动到 t=8：C 坐标 = 公式值（581.03, 287.88），∠AOC=48.0°，线段 OC 同步', mReached && m8.pts === 1 && m8.segs === 1 && Math.abs(m8.x - 581.03) < 0.02 && Math.abs(m8.y - 287.88) < 0.02 && m8.deg === '48.0' && m8.text.includes('∠AOC = 48.0°') && Math.abs(m8.x2 - m8.x) < 0.02 && Math.abs(m8.y2 - m8.y) < 0.02, JSON.stringify(m8));
-  // 翻页驱动：下一步 S1（@anim t=8）仍停在 8；全程没有时间滑块
-  await ev(`(() => { const b = document.querySelector('.pager-btn.next'); b?.click(); return true; })()`); await sleep(900);
-  const afterPage = await ev(`(() => ({ deg: document.querySelector('.board .motion-angle')?.getAttribute('data-deg') || '', solving: !!document.querySelector('.solve .step-stage.current'), bars: document.querySelectorAll('.motion-bar, .motion-range, .solve input[type=range]').length }))()`);
-  ok('翻页（→）进入下一步后仍按公式停在 t=8 的 48.0°，且全程没有时间滑块', afterPage.deg === '48.0' && afterPage.solving && afterPage.bars === 0, JSON.stringify(afterPage));
+  const nlDemoReady = await waitFor(`!!document.querySelector('.board .nl-svg') && document.querySelectorAll('.sol-btn').length === 4 && !document.querySelector('.motion-bar') && !document.querySelector('.solve input[type=range]')`, 7000);
+  const nlTabs = await ev(`[...document.querySelectorAll('.sol-btn')].map(b => b.innerText)`);
+  ok('动态示例进入数轴播放器：4 个解法（第(1)问 /(2)①/(2)② m=4 / m=16），没有进度条/播放按钮', nlDemoReady && nlTabs.includes('第(1)问') && nlTabs.some(t => t.includes('(2)①')) && nlTabs.some(t => t.includes('m=4')) && nlTabs.some(t => t.includes('m=16')), JSON.stringify(nlTabs));
+  const clickSolTab = (needle) => `(() => { const b = [...document.querySelectorAll('.sol-btn')].find(e => e.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(needle)})); b?.click(); return !!b; })()`;
+  // 第(2)①问：思路卡 G1 t=1 → 翻页 G2 t=2：数轴上 P、Q 实时相向运动，t=2 时 P=2、Q=8，AP=8、BQ=4、PQ=6
+  await ev(clickSolTab('(2)①')); await sleep(450);
+  const pG1 = await waitFor(`document.querySelector('.board .nl-point[data-point-id="P"]')?.getAttribute('data-value') === '1'`, 4000, 100);
+  await ev(`(() => { const b = document.querySelector('.pager-btn.next'); b?.click(); return true; })()`);
+  const pG2 = await waitFor(`document.querySelector('.board .nl-point[data-point-id="P"]')?.getAttribute('data-value') === '2' && document.querySelector('.board .nl-point[data-point-id="Q"]')?.getAttribute('data-value') === '8'`, 5000, 120);
+  const d2 = await ev(`(() => ({ p: document.querySelector('.board .nl-point[data-point-id="P"]')?.getAttribute('data-value'), q: document.querySelector('.board .nl-point[data-point-id="Q"]')?.getAttribute('data-value'), segs: [...document.querySelectorAll('.board .nl-seg-label')].map(e => e.textContent), idea: document.querySelector('.idea-text')?.innerText || '', time: document.querySelector('.board .nl-time')?.textContent || '', sliders: document.querySelectorAll('.motion-bar, .motion-range, .solve input[type=range], .solve input[type=range]').length }))()`);
+  ok('翻页驱动数轴动画（第(2)①问）：G1 t=1（P=1、Q=10）→ G2 t=2（P=2、Q=8），AP=8、BQ=4、PQ=6，旁白提示半生线段', pG1 && pG2 && d2.segs.includes('距离 = 8') && d2.segs.includes('距离 = 4') && d2.segs.includes('距离 = 6') && d2.idea.includes('半生线段') && d2.time.includes('2.00') && d2.sliders === 0, JSON.stringify(d2).slice(0, 320));
+  // 第(2)②问 m=4：A、B、P、Q 同时动，R 是 AP 中点；t=2 时 A=-14、B=20、R=-6，AP=16、BQ=12、RQ=14
+  await ev(clickSolTab('m=4')); await sleep(450);
+  await ev(`(() => { const b = document.querySelector('.pager-btn.next'); b?.click(); return true; })()`);
+  const m4Reached = await waitFor(`document.querySelector('.board .nl-point[data-point-id="R"]')?.getAttribute('data-value') === '-6' && document.querySelector('.board .nl-point[data-point-id="A"]')?.getAttribute('data-value') === '-14'`, 6000, 120);
+  const dM4 = await ev(`(() => ({ a: document.querySelector('.board .nl-point[data-point-id="A"]')?.getAttribute('data-value'), b: document.querySelector('.board .nl-point[data-point-id="B"]')?.getAttribute('data-value'), r: document.querySelector('.board .nl-point[data-point-id="R"]')?.getAttribute('data-value'), segs: [...document.querySelectorAll('.board .nl-seg-label')].map(e => e.textContent), idea: document.querySelector('.idea-text')?.innerText || '' }))()`);
+  ok('m=4 数轴动画：运动到 t=2 时 A=-14、B=20、R=-6，AP=16、BQ=12、RQ=14=½(16+12)，旁白点出半生线段', m4Reached && dM4.a === '-14' && dM4.b === '20' && dM4.r === '-6' && dM4.segs.includes('距离 = 16') && dM4.segs.includes('距离 = 12') && dM4.segs.includes('距离 = 14') && dM4.idea.includes('半生线段'), JSON.stringify(dM4).slice(0, 320));
+  // 第(2)②问 m=16：t=1 时 A=-22、B=28、R=-10.5，AP=23、BQ=18、RQ=20.5
+  await ev(clickSolTab('m=16')); await sleep(450);
+  await ev(`(() => { const b = document.querySelector('.pager-btn.next'); b?.click(); return true; })()`);
+  const m16Reached = await waitFor(`document.querySelector('.board .nl-point[data-point-id="R"]')?.getAttribute('data-value') === '-10.5'`, 6000, 120);
+  const dM16 = await ev(`(() => ({ r: document.querySelector('.board .nl-point[data-point-id="R"]')?.getAttribute('data-value'), segs: [...document.querySelectorAll('.board .nl-seg-label')].map(e => e.textContent), time: document.querySelector('.board .nl-time')?.textContent || '' }))()`);
+  ok('m=16 数轴动画：运动到 t=1 时 R=-10.5，AP=23、BQ=18、RQ=20.5=½(23+18)', m16Reached && dM16.r === '-10.5' && dM16.segs.includes('距离 = 23') && dM16.segs.includes('距离 = 18') && dM16.segs.includes('距离 = 20.5') && dM16.time.includes('1.00'), JSON.stringify(dM16));
   await ev(clickText('换一道题')); await sleep(400);
   ok('动态演示后可返回首页', await waitFor(`document.body.innerText.includes('看示例题') && document.body.innerText.includes('看动态演示')`));
 

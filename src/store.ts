@@ -292,3 +292,219 @@ export const DEMO_OCR_NOT_MATH: OCRResult = {
   subjectReason: '检测到这是语文阅读理解题，不是数学题。本工具只讲解数学题。',
   imageQuality: { blur: 'clear', legibility: 'readable', reasons: [], missingParts: [] },
 };
+
+// ==================== 动态示例（数轴系统）：数轴上的“半生线段” ====================
+export const DEMO_NL_PROBLEM: Problem = {
+  stem: '10. 对于数轴上的两条线段 AB，CD，给出如下定义：若线段 AB 与线段 CD 上分别存在一点 M，N，使得 MN = ½(AB+CD)，则称线段 MN 是线段 AB 与线段 CD 的一条“半生线段”。数轴上，点 A 表示的数为 -6，点 B 表示的数为 12。\n(1) 下列几组点连成的线段中，线段 OA 与线段 OB 的“半生线段”有______（填序号）：① M₁=-3，N₁=6；② M₂=-2，N₂=7；③ M₃=-4，N₃=7。\n(2) 点 P 从点 O 出发以每秒 1 个单位长度的速度向数轴的正方向运动，点 Q 从点 B 出发以每秒 2 个单位长度的速度向数轴的负方向运动，两点同时出发，相遇时停止运动。\n① 两点出发 t 秒后，线段 PQ 为线段 AP 与线段 BQ 的“半生线段”，请求出 t 的值；\n② 当点 P，Q 出发时，点 A 同时以每秒 m 个单位长度的速度向数轴的负方向运动，点 B 同时以每秒 m 个单位长度的速度向数轴的正方向运动（m 为正整数），已知点 R 为线段 AP 的中点，是否存在某个时刻 t（t 为正整数），使得线段 RQ 恰好为线段 AP 与线段 BQ 的“半生线段”？若存在，请求出所有满足题意的 m 的值；若不存在，请说明理由。',
+  conditions: [
+    { id: 'C1', text: '定义：若线段AB与线段CD上分别存在一点M，N，使得MN=½(AB+CD)，则称线段MN是线段AB与线段CD的一条“半生线段”', quote: '若线段AB与线段CD上分别存在一点M，N，使得MN=½（AB+CD），则称线段MN是线段AB与线段CD的一条“半生线段”', kind: 'given', source: 'text' },
+    { id: 'C2', text: '数轴上点A表示的数为-6，点B表示的数为12', quote: '点A表示的数为-6，点B表示的数为12', kind: 'given', source: 'text' },
+    { id: 'C3', text: '线段OA与线段OB的“半生线段”有______（填序号）', quote: '线段OA与线段OB的“半生线段”有______（填序号）', kind: 'ask', source: 'text' },
+    { id: 'C4', text: '点P从点O出发以每秒1个单位长度的速度向数轴的正方向运动，点Q从点B出发以每秒2个单位长度的速度向数轴的负方向运动，两点同时出发，相遇时停止运动', quote: '点P从点O出发以每秒1个单位长度的速度向数轴的正方向运动，点Q从点B出发以每秒2个单位长度的速度向数轴的负方向运动，两点同时出发，相遇时停止运动', kind: 'given', source: 'text' },
+    { id: 'C5', text: '出发t秒后线段PQ为线段AP与线段BQ的“半生线段”，求t的值', quote: '两点出发t秒后，线段PQ为线段AP与线段BQ的“半生线段”，请求出t的值', kind: 'ask', source: 'text' },
+    { id: 'C6', text: '点A同时以每秒m个单位长度的速度向数轴的负方向运动，点B同时以每秒m个单位长度的速度向数轴的正方向运动（m为正整数）', quote: '点A同时以每秒m个单位长度的速度向数轴的负方向运动，点B同时以每秒m个单位长度的速度向数轴的正方向运动（m为正整数）', kind: 'given', source: 'text' },
+    { id: 'C7', text: '点R为线段AP的中点', quote: '已知点R为线段AP的中点', kind: 'given', source: 'text' },
+    { id: 'C8', text: '求是否存在正整数t使线段RQ恰好为线段AP与线段BQ的“半生线段”，并求所有m的值', quote: '是否存在某个时刻t（t为正整数），使得线段RQ恰好为线段AP与线段BQ的“半生线段”？若存在，请求出所有满足题意的m的值；若不存在，请说明理由', kind: 'ask', source: 'text' },
+  ],
+  subQuestions: [
+    { id: 'Q1', label: '(1)', text: '下列几组点连成的线段中，线段OA与线段OB的“半生线段”有______（填序号）；', quote: '下列几组点连成的线段中，线段OA与线段OB的“半生线段”有______（填序号）', figureMode: 'deriveOwn', usesGivenFigure: false },
+    { id: 'Q2-1', label: '(2)①', text: '两点出发t秒后，线段PQ为线段AP与线段BQ的“半生线段”，请求出t的值；', quote: '两点出发t秒后，线段PQ为线段AP与线段BQ的“半生线段”，请求出t的值', figureMode: 'deriveOwn', usesGivenFigure: false },
+    { id: 'Q2-2', label: '(2)②', text: '是否存在某个正整数t，使得线段RQ恰好为线段AP与线段BQ的“半生线段”？若存在，求出所有满足题意的正整数m的值。', quote: '是否存在某个时刻t（t为正整数），使得线段RQ恰好为线段AP与线段BQ的“半生线段”？若存在，请求出所有满足题意的m的值；若不存在，请说明理由', figureMode: 'deriveOwn', usesGivenFigure: false },
+  ],
+  system: 'numberline', hasFigure: false, figureSpec: null, figureMode: 'deriveOwn',
+  knowledge: ['K_NUMBER_LINE', 'K_SEG_LENGTH', 'K_SEG_SUM', 'K_SEG_MIDPOINT', 'K_ABS', 'K_SOLVE_EQ', 'K_APP_EQ'],
+};
+
+export const DEMO_NL_MD_1 = `# 解法一 · 第(1)问 按定义检验
+@meta group=第(1)问 ease=1 easeNote="先算 ½(OA+OB)=9，再逐组检验 MN" knowledge=K_NUMBER_LINE,K_SEG_LENGTH,K_SEG_SUM case=第(1)问 answer="(1) ①②"
+## 数轴
+@axis min=-8 max=14 origin=0 step=2 unit=1
+@point A at=-6 label="A"
+@point O at=0 label="O"
+@point B at=12 label="B"
+@point M1 at=-3 label="M₁"
+@point M2 at=-2 label="M₂"
+@point M3 at=-4 label="M₃"
+@point N3 at=7 label="N₃"
+@seg O,A
+@seg O,B
+@seg M3,N3
+## 步骤
+### S1
+∵ C2 | 数轴上两点距离 = 右边点表示的数 − 左边点表示的数
+@focus cond=C2
+∴ OA = 0 − (−6) = 6，OB = 12 − 0 = 12。
+@check K1 | let a=0-(-6); expect a=6
+@check K2 | let b=12-0; expect b=12
+### S2
+∵ C1,S1 | 半生线段 MN 要满足 MN = ½(AB+CD)
+@focus cond=C1
+∴ 目标长度 ½(OA+OB) = ½×(6+12) = 9。
+@check K3 | let a=6; b=12; c=(a+b)/2; expect c=9
+### S3
+∵ C1,C3,S2 | 逐组检验：点要在对应线段上，且两点距离等于 9
+@focus cond=C1,C3
+∴ ① M₁=−3 在 OA 上、N₁=6 在 OB 上，M₁N₁=6−(−3)=9，是；② M₂=−2 在 OA 上、N₂=7 在 OB 上，M₂N₂=7−(−2)=9，是；③ M₃=−4 在 OA 上、N₃=7 在 OB 上，M₃N₃=7−(−4)=11，不是。
+@check K4 | let a=6-(-3); expect a=9
+@check K5 | let b=7-(-2); expect b=9
+@check K6 | let d=7-(-4); expect d=11
+### S4 :conclude
+∵ S3 | 只有 ①② 符合
+∴ 线段 OA 与线段 OB 的“半生线段”有 ①②。
+`;
+
+export const DEMO_NL_MD_2 = `# 解法二 · 第(2)①问 列方程求 t
+@meta group=第(2)①问 ease=1 easeNote="用 t 表示 P、Q，再按 PQ=½(AP+BQ) 列方程" knowledge=K_NUMBER_LINE,K_SEG_LENGTH,K_SEG_SUM,K_APP_EQ,K_SOLVE_EQ case=第(2)①问 answer="(2)① t=2"
+## 数轴
+@axis min=-8 max=14 origin=0 step=2 unit=1
+@time 0..4 step=0.05 unit=s
+@point A at=-6 label="A"
+@point O at=0 label="O"
+@point B at=12 label="B"
+@point P at="t" label="P"
+@point Q at="12 - 2*t" label="Q"
+@seg A,P
+@seg B,Q
+@seg P,Q
+## 思路
+@ghost G1 "P 从 O 出发向右、Q 从 B 出发向左，同时出发相向而行。" cond=C4 t=1
+@ghost G2 "运动到 t=2 时，P=2、Q=8：AP=8、BQ=4，而 PQ=6=½(8+4)，PQ 恰好是 AP 与 BQ 的“半生线段”。" cond=C4,C5 t=2
+## 步骤
+### S1
+∵ C4 | P 从 O 以每秒 1 个单位向右，Q 从 B 以每秒 2 个单位向左
+@focus cond=C4
+@anim t=2
+∴ t 秒后 P 表示的数为 t，Q 表示的数为 12−2t；相遇时 t=12−2t，得 t=4，所以 0≤t≤4。
+@check K1 | let t=4; q=12-2*t; expect q=4
+### S2
+∵ C4,S1 | 数轴上右边的数减左边的数表示线段长
+@focus cond=C4
+@anim t=2
+∴ AP = t−(−6) = t+6；BQ = 12−(12−2t) = 2t；PQ = (12−2t)−t = 12−3t。
+@check K2 | let t=2; ap=t+6; expect ap=8
+@check K3 | let t=2; bq=2*t; expect bq=4
+@check K4 | let t=2; pq=12-3*t; expect pq=6
+### S3
+∵ C1,C5,S2 | 线段 PQ 是线段 AP 与 BQ 的半生线段：PQ=½(AP+BQ)
+@focus cond=C1,C5
+@anim t=2
+∴ 12−3t = ½[(t+6)+2t]，即 24−6t = 3t+6，解得 9t=18，t=2。
+@check K5 | let t=2; pq=12-3*t; rhs=((t+6)+2*t)/2; expect pq=rhs
+### S4 :conclude
+∵ S3 | t=2 在 0≤t≤4 内，符合
+@anim t=2
+∴ 当 t=2 秒时，线段 PQ 是线段 AP 与线段 BQ 的一条“半生线段”。
+@check K6 | let t=2; pq=12-3*t; expect pq=6
+`;
+
+export const DEMO_NL_MD_3 = `# 解法三 · 第(2)②问 m=4 时 t=2
+@meta group=第(2)②问-m=4 ease=2 easeNote="用 t、m 表示各点，按绝对值分类讨论；m=4 时 t=2" knowledge=K_NUMBER_LINE,K_SEG_LENGTH,K_SEG_SUM,K_SEG_MIDPOINT,K_ABS,K_SOLVE_EQ,K_DIV_RULE case=第(2)②问 answer="(2)② 存在，m=4 或 16"
+## 数轴
+@axis min=-16 max=22 origin=0 step=2 unit=1
+@time 0..2 step=0.04 unit=s
+@param m=4
+@point A at="-6 - m*t" label="A"
+@point O at=0 label="O"
+@point B at="12 + m*t" label="B"
+@point P at="t" label="P"
+@point Q at="12 - 2*t" label="Q"
+@point R at="(-6 - m*t + t)/2" label="R"
+@seg A,P
+@seg B,Q
+@seg R,Q
+## 思路
+@ghost G1 "P、Q、A、B 同时出发：P、Q 相向而行，A 向左、B 向右以每秒 m 个单位运动，R 始终是 AP 的中点。" cond=C4,C6,C7 t=1
+@ghost G2 "取 m=4 运动到 t=2：A=−14、B=20、P=2、Q=8、R=−6。AP=16、BQ=12、RQ=14，而 ½(16+12)=14，所以 RQ 恰好是 AP 与 BQ 的“半生线段”。" cond=C6,C7,C8 t=2
+@ghost G3 "由 (m+8)t=24 且 m 为正整数，得 m+8=12 或 24，即 m=4（t=2）或 m=16（t=1），注意分类讨论。" cond=C8 t=2
+## 步骤
+### S1
+∵ C4,C6 | t 秒后各点表示的数
+@focus cond=C4,C6
+@anim t=2
+∴ P=t，Q=12−2t，A=−6−mt，B=12+mt；AP=t−(−6−mt)=6+(m+1)t，BQ=(12+mt)−(12−2t)=(m+2)t。
+@check K1 | let m=4; t=2; ap=6+(m+1)*t; expect ap=16
+@check K2 | let m=4; t=2; bq=(m+2)*t; expect bq=12
+### S2
+∵ C7,S1,K_SEG_MIDPOINT | R 是 AP 的中点
+@focus cond=C7
+@anim t=2
+∴ R 表示的数为 [(-6−mt)+t]/2 = (-6+(1−m)t)/2；当 m=4、t=2 时，R=(−6−3×2)/2=−6。
+@check K3 | let m=4; t=2; r=(-6+(1-m)*t)/2; expect r=-6
+### S3
+∵ S1,S2,K_ABS | 数轴上两点距离用绝对值表示
+@anim t=2
+∴ RQ = |(12−2t) − (-6+(1−m)t)/2| = |30+(m−5)t|/2。
+@check K4 | let m=4; t=2; rq=(12-2*t)-(-6+(1-m)*t)/2; expect rq=14
+### S4
+∵ C1,C8,S1,S2,S3 | RQ 是 AP 与 BQ 的半生线段：RQ=½(AP+BQ)
+@focus cond=C1,C8
+@anim t=2
+∴ |30+(m−5)t|/2 = [6+(2m+3)t]/2，即 |30+(m−5)t| = 6+(2m+3)t。
+@check K5 | let m=4; t=2; lhs=30+(m-5)*t; rhs=6+(2*m+3)*t; expect lhs=rhs
+### S5
+∵ S4,K_ABS | 按绝对值内式子的正负分类讨论
+@anim t=2
+∴ ① 若 30+(m−5)t≥0，则 30+(m−5)t = 6+(2m+3)t，整理得 (m+8)t = 24，即 t=24/(m+8)；② 若 30+(m−5)t<0，则 −30−(m−5)t = 6+(2m+3)t，整理得 (3m−2)t = −36，左边为正、右边为负，无正整数解。
+@check K6 | let m=4; t=24/(m+8); expect t=2
+### S6
+∵ S5,C6,K_DIV_RULE | m、t 都是正整数且 m+8>8，所以 m+8 是 24 的因数：m+8=12 或 24
+@anim t=2
+∴ 当 m=4 时 t=2（30+(4−5)×2=28≥0，符合）；当 m=16 时 t=1（30+(16−5)×1=41≥0，符合）。所以 m=4 或 m=16。
+@check K7 | let m=4; t=24/(m+8); expect t=2
+@check K8 | let m=16; t=24/(m+8); expect t=1
+### S7 :conclude
+∵ S6 | 存在满足条件的时刻
+@anim t=2
+∴ 存在，所有满足题意的 m 的值为 4 或 16。
+@check K9 | let m=4; t=2; v=30+(m-5)*t; expect v=28
+`;
+
+export const DEMO_NL_MD_4 = `# 解法四 · 第(2)②问 m=16 时 t=1
+@meta group=第(2)②问-m=16 ease=2 easeNote="同一个方程 (m+8)t=24 的另一组正整数解：m=16 时 t=1" knowledge=K_NUMBER_LINE,K_SEG_LENGTH,K_SEG_SUM,K_SEG_MIDPOINT,K_ABS,K_SOLVE_EQ,K_DIV_RULE case=第(2)②问 answer="(2)② 存在，m=4 或 16"
+## 数轴
+@axis min=-25 max=30 origin=0 step=5 unit=1
+@time 0..1 step=0.02 unit=s
+@param m=16
+@point A at="-6 - m*t" label="A"
+@point O at=0 label="O"
+@point B at="12 + m*t" label="B"
+@point P at="t" label="P"
+@point Q at="12 - 2*t" label="Q"
+@point R at="(-6 - m*t + t)/2" label="R"
+@seg A,P
+@seg B,Q
+@seg R,Q
+## 思路
+@ghost G1 "换成 m=16：A 向左、B 向右的速度更快，但 R 仍是 AP 的中点。" cond=C6,C7 t=0.5
+@ghost G2 "运动到 t=1：A=−22、B=28、P=1、Q=10、R=−10.5。AP=23、BQ=18、RQ=20.5，而 ½(23+18)=20.5，所以 RQ 恰好是 AP 与 BQ 的“半生线段”。" cond=C6,C7,C8 t=1
+## 步骤
+### S1
+∵ C4,C6 | t 秒后各点表示的数
+@focus cond=C4,C6
+@anim t=1
+∴ P=t，Q=12−2t，A=−6−mt，B=12+mt；AP=6+(m+1)t，BQ=(m+2)t。
+@check K1 | let m=16; t=1; ap=6+(m+1)*t; expect ap=23
+@check K2 | let m=16; t=1; bq=(m+2)*t; expect bq=18
+### S2
+∵ C7,S1,K_SEG_MIDPOINT | R 是 AP 的中点
+@focus cond=C7
+@anim t=1
+∴ R = (-6+(1−m)t)/2；当 m=16、t=1 时，R=(−6−15)/2=−10.5。
+@check K3 | let m=16; t=1; r=(-6+(1-m)*t)/2; expect r=-10.5
+### S3
+∵ S1,S2,K_ABS | RQ = |(12−2t) − (-6+(1−m)t)/2| = |30+(m−5)t|/2
+@anim t=1
+∴ 当 m=16、t=1 时，RQ=|30+11|/2=20.5。
+@check K4 | let m=16; t=1; rq=(12-2*t)-(-6+(1-m)*t)/2; expect rq=20.5
+### S4
+∵ C1,C8,S1,S2,S3 | RQ 是 AP 与 BQ 的半生线段：RQ=½(AP+BQ)
+@focus cond=C1,C8
+@anim t=1
+∴ |30+(m−5)t| = 6+(2m+3)t，30+(m−5)t≥0 时得 (m+8)t=24；m=16 时 t=1 符合。
+@check K5 | let m=16; t=1; lhs=30+(m-5)*t; rhs=6+(2*m+3)*t; expect lhs=rhs
+### S5 :conclude
+∵ S4,K_DIV_RULE | 由 (m+8)t=24 得 m+8=12 或 24，即 m=4（t=2）或 m=16（t=1）
+@anim t=1
+∴ 存在，所有满足题意的 m 的值为 4 或 16。
+@check K6 | let m=16; t=1; a=30+(m-5)*t; expect a=41
+`;

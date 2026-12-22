@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { AppConfig, Condition, FigureOp, GateResult, MotionSpec, OCRResult, ParsedScript, Problem, ProviderDef, Step, SystemKind } from '../contracts';
 import { SUBJECT_LABEL } from '../contracts';
 import {
-  DEFAULT_CFG, DEFAULT_PROGRESS, DEFAULT_USAGE, DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM, FREE_QUOTA, PROVIDERS,
+  DEFAULT_CFG, DEFAULT_PROGRESS, DEFAULT_USAGE, DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_NL_PROBLEM, DEMO_NL_MD_1, DEMO_NL_MD_2, DEMO_NL_MD_3, DEMO_NL_MD_4, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM, FREE_QUOTA, PROVIDERS,
   bumpUsage, clearHistory, loadCfg, loadHistory, loadProgress, loadUsage, pushHistory, saveCfg, saveHistory, saveProgress, todayStr,
   type HistoryItem, type ProgressCfg, type UsageCfg,
 } from '../store';
@@ -530,20 +530,22 @@ export function App() {
   };
 
   const onDemoMotion = () => {
-    setLoaded(null); setQuality(null); setOcr(DEMO_MOTION_OCR);
-    const prob = { ...DEMO_MOTION_PROBLEM, figureSpec: DEMO_MOTION_OCR.figureSpec };
+    // 动态示例：数轴系统「数轴上的半生线段」——4 个解法（第(1)问 / 第(2)①问 / 第(2)②问 m=4 / m=16），翻页驱动数轴上的实时动画
+    setLoaded(null); setQuality(null); setOcr(null);
+    const prob = { ...DEMO_NL_PROBLEM };
     setProblem(prob);
     import('../script/md').then(async ({ parseScript }) => {
       const { verifyScript } = await import('../script/verify');
-      const { sceneIdsFor } = await import('../render/scene');
-      const ids = new Set(allowed.map(a => a.id)); const scene = sceneIdsFor(prob.figureSpec);
-      const script = parseScript(DEMO_MOTION_MD);
-      const verify = verifyScript(script, prob, { allowedIds: ids, sceneIds: scene, system: 'angle' });
-      const sol: SolvedScript = {
-        name: '解法一 · 动角公式', group: '动角公式', ease: 1, easeNote: script.meta.easeNote,
-        caseName: '-', answer: script.meta.answer, md: '', script, verify, sceneIds: scene,
-      };
-      setSolutions([sol]); setView('result');
+      const ids = new Set(allowed.map(a => a.id)); const scene = new Set<string>();
+      const sols: SolvedScript[] = [DEMO_NL_MD_1, DEMO_NL_MD_2, DEMO_NL_MD_3, DEMO_NL_MD_4].map(md => {
+        const script = parseScript(md);
+        const verify = verifyScript(script, prob, { allowedIds: ids, sceneIds: scene, system: 'numberline' });
+        return {
+          name: script.meta.title, group: script.meta.group, ease: script.meta.ease, easeNote: script.meta.easeNote,
+          caseName: script.meta.caseName, answer: script.meta.answer, md, script, verify, sceneIds: scene,
+        };
+      });
+      setSolutions(sols); setView('result');
     });
   };
 

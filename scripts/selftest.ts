@@ -1,6 +1,6 @@
 // 本地自测：不调用 AI、不需要浏览器。用 esbuild 打包后在 Node 运行：
 //   npx esbuild scripts/selftest.ts --bundle --platform=node --format=esm --outfile=.tmp/selftest.mjs && node .tmp/selftest.mjs
-import { DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM, PROVIDERS } from '../src/store';
+import { DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_NL_PROBLEM, DEMO_NL_MD_1, DEMO_NL_MD_2, DEMO_NL_MD_3, DEMO_NL_MD_4, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM, PROVIDERS } from '../src/store';
 import { parseScript } from '../src/script/md';
 import { verifyScript, runChecks, evalExpr } from '../src/script/verify';
 import { sceneIdsFor, sceneFromSpec, angleDeg } from '../src/render/scene';
@@ -791,6 +791,22 @@ console.log('\n[17] 数轴系统（三要素/公式点/距离）与翻页实时�
   check('动态示例 @anim t=99 超出 0..12 → E_ANIM_BAD', animOutV.issues.some(i => i.code === 'E_ANIM_BAD') && motionScript.ghosts[0]?.t === 8);
   const split3 = parseScript(DEMO_MOTION_MD.replace('arc OA>OC "∠AOC" ; move A->C "t 秒"', 'arc OA>OC "∠AOC" ; split AOB:3'));
   check('思路动画支持 split AOB:3（三条等分虚线）', split3.ghosts[0]?.ops.some(o => o.startsWith('split AOB:3')));
+  // 动态示例（数轴系统）：数轴上的“半生线段”4 个解法
+  const nlIds = new Set(allowedKnowledge('2026-12-22', 2020).map(e => e.id));
+  const demoSols = [DEMO_NL_MD_1, DEMO_NL_MD_2, DEMO_NL_MD_3, DEMO_NL_MD_4].map(md => parseScript(md));
+  const demoSolVerify = demoSols.map(sc => verifyScript(sc, DEMO_NL_PROBLEM, { allowedIds: nlIds, sceneIds: new Set(), system: 'numberline' }));
+  check('动态示例（数轴半生线段）：问题路由为数轴系统，4 个解法（第(1)问 / (2)① / (2)② m=4 / m=16）全部通过本地校验', DEMO_NL_PROBLEM.system === 'numberline' && demoSolVerify.every(v => v.ok), demoSolVerify.map((v, i) => `S${i + 1}:` + v.issues.filter(x => x.level === 'error').map(x => x.msg).join(';')).join(' | '));
+  const sc2 = demoSols[1], sc3 = demoSols[2], sc4 = demoSols[3];
+  check('动态示例 (2)①：数轴上 A=-6/O=0/B=12/P=t/Q=12-2t，时间 0..4，思路卡 t=1、2，步骤带 @anim t=2', sc2.numberLine?.axis.min === -8 && sc2.numberLine?.axis.max === 14 && sc2.numberLine?.time?.max === 4 && sc2.ghosts.map(g => g.t).join(',') === '1,2' && sc2.steps.every(s => s.animT === 2), JSON.stringify({ gt: sc2.ghosts.map(g => g.t), anim: sc2.steps.map(s => s.animT) }));
+  const evalAt = (sc: ParsedScript, t: number) => {
+    const nl = sc.numberLine!; const env = motionEnv({ time: nl.time!, params: nl.params, points: [], segments: [], angles: [] }, t);
+    return Object.fromEntries(nl.points.map(p => [p.id, Math.round(evalFormula(p.at, env) * 100) / 100]));
+  };
+  const v2 = evalAt(sc2, 2), v3 = evalAt(sc3, 2), v4 = evalAt(sc4, 1);
+  check('动态示例动画数值：t=2 时 P=2、Q=8（PQ=6，½(AP+BQ)=½(8+4)=6）', v2.P === 2 && v2.Q === 8 && v2.A === -6 && v2.B === 12, JSON.stringify(v2));
+  check('动态示例 (2)② m=4、t=2：A=-14、B=20、P=2、Q=8、R=-6（AP=16、BQ=12、RQ=14=½(16+12)）', v3.A === -14 && v3.B === 20 && v3.P === 2 && v3.Q === 8 && v3.R === -6, JSON.stringify(v3));
+  check('动态示例 (2)② m=16、t=1：A=-22、B=28、P=1、Q=10、R=-10.5（AP=23、BQ=18、RQ=20.5=½(23+18)）', v4.A === -22 && v4.B === 28 && v4.P === 1 && v4.Q === 10 && v4.R === -10.5, JSON.stringify(v4));
+  check('动态示例 (2)② 两解法的思路卡都带关键时刻 t（m=4: 1,2,2；m=16: 0.5,1）', sc3.ghosts.map(g => g.t).join(',') === '1,2,2' && sc4.ghosts.map(g => g.t).join(',') === '0.5,1' && sc3.steps.every(s => s.animT === 2) && sc4.steps.every(s => s.animT === 1));
 }
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
