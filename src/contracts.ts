@@ -129,6 +129,27 @@ export interface GateResult {
   retake?: { code: RetakeCode; reason: string; tips: string[]; count: number };
 }
 
+/** 新定义题（“给出如下定义 / 将…称作…”）：题首必须先用图 + 文字把新公式讲清楚，再开始小问 */
+export interface ProblemDefinition {
+  term: string;
+  sentence: string;
+  /** 定义里的新公式（已整理成可读写法，如 MN = ½(AB + CD)） */
+  formula: string;
+  /** 定义原句对应的条件 id（如 C1），讲定义时在题干里高亮 */
+  condId?: string;
+  kind?: 'half-sum' | 'half-angle' | 'generic';
+  /** 公式里的对象：等号左边、两条线段/两个角 */
+  lhs?: string;
+  seg1?: string;
+  seg2?: string;
+  /** 文字拆解：逐句把新公式翻译成人话 */
+  lines: string[];
+  /** 容易读错的关键词 */
+  keywords?: string[];
+  /** 最小例子 */
+  example?: string;
+}
+
 export interface Problem {
   stem: string;
   conditions: Condition[];
@@ -141,6 +162,8 @@ export interface Problem {
   usedFigure?: boolean;
   knowledge?: string[];
   confidence?: number;
+  /** 题面含新定义时，程序自动提取（或示例自带）的『读懂定义』内容；讲到题首先展示 */
+  definition?: ProblemDefinition | null;
 }
 
 // ---- MathScript-MD AST ----

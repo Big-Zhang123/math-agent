@@ -1,7 +1,7 @@
 ﻿# 数学解题 Agent · 交接文档（HANDOVER）
 
 > 交接日期：2026-12-20 ｜ 最初方案：`01-开发方案与可行性评估.md`（v2.3，仅本地保留、不入库）
-> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 234/234、真实 Edge `file://` E2E 81/81）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
+> 一句话：**源码已完成，单文件 HTML 已构建并通过全部离线验证（自测 244/244、真实 Edge `file://` E2E 83/83）；唯一没实测的是“拿真实 API Key 调真实大模型”的完整链路。**
 
 ---
 
@@ -11,16 +11,16 @@
 |---|---|
 | 直接体验成品 | 双击 `math-agent.html`（用 Edge / Chrome）→ 首次向导点「免费额度厂商」零填写进首页 → 点「看示例题」（静态题）或「看动态演示」（动角题，可拖 t / 播放动画），都不耗任何 AI 额度 |
 | 改代码后重新出包 | `npm install` → `npm run typecheck` → `npm test` → `npm run build` → `npm run pack` → `npm run e2e` |
-| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 323 kB，单文件、无 Key、无运行时 CDN） |
+| 交到同学手里 | 只发根目录的 **`math-agent.html`**（约 340 kB，单文件、无 Key、无运行时 CDN） |
 | 接真实模型 | 打开 `math-agent.html` → 设置（或首次向导）→ 选厂商 → 粘贴**你自己的** Key → 点「拉取模型列表」看三组模型分类并自动预选 → 「测试连接」→ 开始用 |
 | 看工程细节 | 设置 → 「工程数据（默认隐藏）」打开，解题页才显示每步 Markdown 原文、`@check` 结果、知识点与日期；默认界面完全干净 |
 
 **关键数字（2026-12-20 最后一次构建）**
 
-- `math-agent.html`：330,991 字节；`dist/index.html`：250.79 kB（gzip 84.37 kB），两者哈希一致。
+- `math-agent.html`：348,715 字节；`dist/index.html`：348.72 kB（gzip 118.80 kB），两者哈希一致。
 - `npm run typecheck`：通过。
-- `npm test`：**181 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
-- `npm run e2e`（真实 Edge headless + CDP，`file://`）：**81 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
+- `npm test`：**244 通过，0 失败**；闸门测试集 65/65 一致，数学误杀 0，非数学误放行 0；含几何精度与动态公式动画 25 项。
+- `npm run e2e`（真实 Edge headless + CDP，`file://`）：**83 通过，0 失败**，全程 0 未捕获异常 / 控制台错误。
 - 产物正则扫描 `sk-…` / `AIza…`：0 命中；仓库与 HTML 中没有任何 API Key。
 
 ---
@@ -179,7 +179,7 @@
 ### 4.1 已验证（离线可复现）
 
 - **自测 126 项**：知识日期/学制、示例脚本解析与校验、每步 Markdown 原文保留、表达式求值、校验器负例全部错误码、闸门逻辑、65 条闸门测试集、OCR→Problem、模型分类/推荐（含 `deepseek-v3` 纯文字、`qwen-vl-ocr` 识图、`gpt-4o-realtime-preview` 不支持、空列表等）；**`[8]` 几何精度与动态公式**：示例图 OM/ON 严格平分（误差 <1e-3°）、角平分线方向=单位方向之和且不受边长影响、中点/两直线交点解析精确、射线裁剪到边界、公式求值（角度制三角/优先级/幂右结合/未知量报错）、动态示例解析/校验、`t=8` 时 C=(581.03,287.88)、线段 OC 端点同步、∠AOC=48.0°、`t=5/12` 得 30°/72°、轨迹采样 25 点、未知变量 `E_MOTION_BAD`、数理 `## 运动` → `E_SYSTEM_FORBIDDEN_TOOL`、缺 `@time` 报错；**`[9]` AI 响应解析与空内容诊断（mock fetch 8 项）**：正常 content、空 content 含 finish_reason/模型名、只有 reasoning_content 且 length → 思考模型提示、content_filter → 安全审核、HTTP 200 响应体带 error → 厂商报错、`choices[0].text` 旧格式、无 choices → 核对模型/Base URL、非 JSON → 检查 Base URL。
-- **真实 Edge E2E 81 项**（`scripts/e2e-edge.mjs`，headless + CDP，`file://` 打开 `dist/index.html`，使用临时 profile）：
+- **真实 Edge E2E 83 项**（`scripts/e2e-edge.mjs`，headless + CDP，`file://` 打开 `dist/index.html`，使用临时 profile）：
   - **首页极简**：电脑 1280×900 下无 `.hero/.pill-row/.notes/.demo-card b/.demo-card p`，4 张入口卡片各带说明且最长 10 字、拖拽提示 19 字（均 ≤27）；手机首页无拖拽提示、卡片说明可见。
   - **三大类设备适配**：手机 390×844（`data-device=phone`；首页 3 入口、2 列大卡片；解题页 52px 底部箭头、无两侧箭头、滑动提示；派发 TouchEvent 验证左滑 S1→S2、右滑 S2→S1；设置抽屉满宽 390 且输入框 16px）；平板 820×1180（`tablet`；首页 4 入口 4 列；两侧 58px 悬浮箭头可见、底部 `.pager-btn` 隐藏、5 个圆点；点两侧箭头 S1→S2→S1；设置抽屉 540px）；电脑 1280×900（`desktop`；4 入口 4 列、无悬浮箭头、保留 Ctrl+V 提示）；
   - 首次向导厂商卡片只写名称（无“实测/直连/跨域/本机”等字样）→ 免费额度零填写进首页 → 配置写入 → 刷新持久化；
@@ -297,5 +297,7 @@
 28. **数据文件/备份合并保留历史与 Key**：`mergeHistories()`（按 id 去重、本机优先、按 ts 倒序、≤50 条）与 `mergeCfgKeepLocal()`（各厂商 keys/baseUrls/models 取并集；文件里当前厂商没带 apiKey 时自动用合并后的 keys[providerId] 或本机同厂商 Key 补上）；`applyDataPayload()` 改为与本机 loadCfg()/loadHistory() 合并后再保存，不再用文件内容覆盖本机历史；`onPickOpenFile`/`onReconnectFile` 去掉用旧 state 立即写回的 `fsWriteNow`，统一由自动写入 effect 写合并后的结果；设置里「本机数据文件」说明补充「打开/导入会与本机合并，不会覆盖之前的做题记录」；自测新增 4 项，E2E 81。
 29. **数轴系统 + 翻页驱动的实时动画（去掉进度条）**：① `SystemKind` 新增 `numberline`（数轴系统），路由 `routeSystem`：题目/图例含 数轴/原点/正方向/单位长度/刻度/表示数/相反数/绝对值/向右为正 等且非角度题 → numberline；其余非角度/非线段的新定义、数理、方程、不等式也默认 numberline（纯文字 number 保留手动）；确认页系统按钮 角度/线段/数轴/数理。② `## 数轴` 块解析：`@axis min max origin step unit`、`@time`、`@param`、`@point id at=数字或公式 label`、`@seg A,B` → `ParsedScript.numberLine`；`NumberLine.tsx` 实时渲染数轴直线、向右正方向箭头、刻度与数字（>26 刻度自动抽稀）、原点加粗 0、单位长度示意、点/动点数值、点间距离、顶部三要素说明与 `t=...`；导出长图与工程数据也支持。③ 删除 `.motion-bar`（播放/暂停、range 滑块、时间条）与循环播放；新增 `@ghost … t=数值` 与步骤 `@anim t=数值` 解析（`GhostCard.t`、`Step.animT`），`SolveView` 用 `prevTRef` + rAF 做翻页触发的 easeInOut 实时动画（0.75–2.4s，无 `t=`/`@anim` 页面保持不动；步骤文字里写了 `t=…` 也可自动推断；兼容 ## 运动 时间与 ## 数轴 @time）；`GhostLayer` 改用当前 t 的动点位置实时绘制弧/等分虚线/箭头；`DEMO_MOTION_MD` 补 `t=8`/`@anim t=8`。④ 校验器：数轴系统/数理系统禁止 `@fig`、`@focus fig=`、`## 运动`；校验数轴点公式（用 evalFormula 代入 t/param）、@seg 引用、@anim 与 @ghost t 在时间范围内（`E_NL_BAD`/`E_ANIM_BAD`）；数轴系统跳过 @ghost fig 检查。⑤ 提示词：solvePrompt 增加数轴系统 ## 数轴 语法规范、动态题每个思路卡 `t=` 与步骤 `@anim t=` 规则、三等分点分类讨论用 `split AOB:3` 虚线示例；`DEMO` 更新。自测 `[17]` 13 项，E2E 新增 4 项（总 81）。
 30. **动态示例换成数轴系统「数轴上的半生线段」**：`store.ts` 新增 `DEMO_NL_PROBLEM` 与 4 个解法 `DEMO_NL_MD_1..4`（第(1)问静态数轴检验 OA/OB；第(2)①问 P=t、Q=12-2t、@time 0..4、思路卡 t=1/2、步骤 @anim t=2；第(2)②问 m=4：A=-6-mt、B=12+mt、P=t、Q=12-2t、R=(-6-mt+t)/2、axis -16..22 step=2、@time 0..2、思路卡 t=1/2/2、@anim t=2；第(2)②问 m=16：axis -25..30 step=5、unit=1、@time 0..1、思路卡 t=0.5/1、@anim t=1；2 个 m 解法的页签为 `第(2)②问-m=4` / `第(2)②问-m=16`）；`onDemoMotion()` 改为加载这 4 个解法（不含旧动角演示）；`NumberLine.tsx` 修正单位长度示意用 `axis.unit`（原误用 step）、画布高度 420 支持最多 3 条距离线段；校验器对 `numberline` 或带 `t=` 的思路卡不再套用“旁白不得含数字”的旧规则；自测新增 6 项（总 234：4 个解法全部通过校验、t=2 时 P/Q 数值、m=4 t=2 数值、m=16 t=1 数值、思路卡时刻）；E2E 动态示例块改为验证 4 个页签、无进度条、翻页时 t=1→t=2 的 P/Q 实时运动与距离 8/4/6、m=4 的 A/B/R 与 16/12/14、m=16 的 R=-10.5 与 23/18/20.5（总 81）。
+
+31. **新定义题题首先『读懂定义』（新公式必须用图和文字做出来，再开始小问）**：新增 `src/definition.ts`（`detectDefinition` 自动识别“给出如下定义 / 定义： / 将…称为、称作、叫做 / 若…则称…”，`extractDefinitionFormula` 取新公式，`buildDefinition` 按 half-sum / half-angle / generic 三类生成文字拆解、关键词、最小例子；`HALF_SEGMENT_DEFINITION` 为示例自带内容）；`Problem.definition` 由 `buildProblem` 自动写入、`SolveView` 用 `detectDefinition` 兜底旧历史；新增 `src/ui/DefinitionView.tsx`（`DefinitionBoard`：半和型画 AB=6、CD=12、MN=9 的线段关系图并生长动画；半角型画角与一半；通用画左边=右边；`DefinitionText`：定义原句、新公式、逐句翻译、容易读错的地方、最小例子、「看懂啦，开始做第(1)问 →」按钮）。`SolveView` 对新定义题默认 `defView=true`：题首先显示『读懂定义』页签（隐藏推导圆点与导出），看懂后进入第(1)问，页签可随时切回；题干高亮定义原句。提示词 `solvePrompt(..., hasDefinition)` 增加新定义题必读段：每个小问 S1 必须先把定义公式翻译成本问的关系，严禁“没有思路/无法求解”；`verify.ts` 新增 `E_GIVE_UP`。示例「半生线段」4 个解法的 S1 都先重述定义，G1 旁白补定义。自测新增 10 项（总 244），E2E 新增 2 项并适配 5 个页签与日期模拟（总 83）。
 
 — 完 —

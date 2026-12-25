@@ -1,6 +1,7 @@
 // 本地自测：不调用 AI、不需要浏览器。用 esbuild 打包后在 Node 运行：
 //   npx esbuild scripts/selftest.ts --bundle --platform=node --format=esm --outfile=.tmp/selftest.mjs && node .tmp/selftest.mjs
 import { DEMO_MD, DEMO_MD_2, DEMO_MOTION_MD, DEMO_MOTION_OCR, DEMO_MOTION_PROBLEM, DEMO_NL_PROBLEM, DEMO_NL_MD_1, DEMO_NL_MD_2, DEMO_NL_MD_3, DEMO_NL_MD_4, DEMO_OCR, DEMO_OCR_NOT_MATH, DEMO_PROBLEM, PROVIDERS } from '../src/store';
+import { buildDefinition, detectDefinition } from '../src/definition';
 import { parseScript } from '../src/script/md';
 import { verifyScript, runChecks, evalExpr } from '../src/script/verify';
 import { sceneIdsFor, sceneFromSpec, angleDeg } from '../src/render/scene';
@@ -807,6 +808,24 @@ console.log('\n[17] 数轴系统（三要素/公式点/距离）与翻页实时�
   check('动态示例 (2)② m=4、t=2：A=-14、B=20、P=2、Q=8、R=-6（AP=16、BQ=12、RQ=14=½(16+12)）', v3.A === -14 && v3.B === 20 && v3.P === 2 && v3.Q === 8 && v3.R === -6, JSON.stringify(v3));
   check('动态示例 (2)② m=16、t=1：A=-22、B=28、P=1、Q=10、R=-10.5（AP=23、BQ=18、RQ=20.5=½(23+18)）', v4.A === -22 && v4.B === 28 && v4.P === 1 && v4.Q === 10 && v4.R === -10.5, JSON.stringify(v4));
   check('动态示例 (2)② 两解法的思路卡都带关键时刻 t（m=4: 1,2,2；m=16: 0.5,1）', sc3.ghosts.map(g => g.t).join(',') === '1,2,2' && sc4.ghosts.map(g => g.t).join(',') === '0.5,1' && sc3.steps.every(s => s.animT === 2) && sc4.steps.every(s => s.animT === 1));
+  // 新定义题：题首先展示『读懂定义』（图 + 文字把新公式讲清楚），再看懂做小问
+  const spDef = solvePrompt('numberline', allowedKnowledge('2026-12-22', 2020), false, undefined, [{ label: '(1)', text: '第(1)问' }], true);
+  check('动态示例自带『读懂定义』：名称“半生线段”、公式 MN = ½(AB + CD)、3 条拆解 + 关键词 + 最小例子（AB=6、CD=12 → 9）', DEMO_NL_PROBLEM.definition?.term === '半生线段' && DEMO_NL_PROBLEM.definition?.formula === 'MN = ½(AB + CD)' && DEMO_NL_PROBLEM.definition?.lines.length === 3 && (DEMO_NL_PROBLEM.definition?.keywords?.length ?? 0) >= 2 && !!DEMO_NL_PROBLEM.definition?.example?.includes('9'), JSON.stringify(DEMO_NL_PROBLEM.definition).slice(0, 300));
+  const detHalf = detectDefinition({ stem: '', conditions: [{ id: 'C1', text: '定义：若线段AB与线段CD上分别存在一点M，N，使得MN=½(AB+CD)，则称线段MN是线段AB与线段CD的一条“半生线段”', kind: 'given' }] });
+  check('自动识别新定义（半生线段）：提取名称、公式 MN = ½(AB+CD)、½(和) 型拆解、最小例子', detHalf?.term === '半生线段' && detHalf?.kind === 'half-sum' && detHalf?.lhs === 'MN' && detHalf?.seg1 === 'AB' && detHalf?.seg2 === 'CD' && detHalf?.condId === 'C1' && !!detHalf?.lines.some(l => l.includes('½(AB+CD)')) && !!detHalf?.example?.includes('AB=6、CD=12'), JSON.stringify(detHalf).slice(0, 320));
+  const detAngle = detectDefinition({ stem: '给出如下定义：若射线 OM 在 ∠AOB 内部，且 ∠AOM=½∠AOB，则称射线 OM 是 ∠AOB 的“半角线”。', conditions: [] });
+  check('自动识别新定义（半角型）：∠AOM=½∠AOB → kind=half-angle、名称“半角线”', detAngle?.term === '半角线' && detAngle?.kind === 'half-angle' && detAngle?.lhs === '∠AOM' && detAngle?.seg1 === '∠AOB', JSON.stringify(detAngle).slice(0, 300));
+  const detGen = buildDefinition('定义：若 PA=2PB，则称点 P 为线段 AB 的“双倍点”。', { condId: 'C1' });
+  check('自动识别一般等量关系定义：PA=2PB → kind=generic，文字拆解里写出公式两边', detGen.kind === 'generic' && detGen.formula === 'PA = 2PB' && detGen.term === '双倍点' && !!detGen.lines.some(l => l.includes('PA') && l.includes('2PB')), JSON.stringify(detGen).slice(0, 300));
+  check('不含新定义的普通题（解方程）不生成读懂定义页', detectDefinition({ stem: '解方程 2x+1=5', conditions: [] }) === null);
+  const detFromStem = detectDefinition({ stem: '对于数轴上的两条线段 AB，CD，给出如下定义：若线段 AB 与线段 CD 上分别存在一点 M，N，使得 MN=½(AB+CD)，则称线段 MN 是线段 AB 与线段 CD 的一条“半生线段”。\n(1) …', conditions: [] });
+  check('定义只出现在题干（条件里漏掉）时也能从题干句子里识别', detFromStem?.term === '半生线段' && detFromStem?.kind === 'half-sum' && detFromStem?.seg1 === 'AB' && detFromStem?.seg2 === 'CD');
+  check('新定义题 prompt：要求每个小问 S1 先把定义公式翻译成本问的关系，且禁止“没有思路/无法求解”', spDef.includes('新定义题 · 必读') && spDef.includes('第一个步骤（S1）') && spDef.includes('没有思路') && spDef.includes('读懂定义'));
+  const spPlain = solvePrompt('angle', allowedKnowledge('2026-12-22', 2020), true, undefined, [{ label: '(1)', text: '唯一一问' }]);
+  check('普通题 prompt 不带新定义段，也禁止“没有思路”等放弃性文字', !spPlain.includes('新定义题 · 必读') && spPlain.includes('没有思路'));
+  const giveUpV = verifyScript(parseScript(DEMO_NL_MD_2.replace('∴ 当 t=2 秒时', '∴ 没有思路，当 t=2 秒时')), DEMO_NL_PROBLEM, { allowedIds: nlIds, sceneIds: new Set(), system: 'numberline' });
+  check('解法里出现“没有思路”→ E_GIVE_UP 校验失败（触发自动修复）', giveUpV.issues.some(i => i.code === 'E_GIVE_UP'), JSON.stringify(giveUpV.issues.map(i => i.code)));
+  check('动态示例每个小问的第一步都先重述定义公式（4 个解法首步均含 ½ 与“半生线段”）', demoSols.every(sc => { const t = [...sc.steps[0].reasons.map(r => r.text), ...sc.steps[0].conclusions.map(c => c.text)].join(' '); return /½/.test(t) && /半生线段/.test(t); }), demoSols.map(sc => sc.steps[0].reasons[0]?.text).join(' | '));
 }
 
 console.log(`\n结果：${pass} 通过，${fail} 失败`);

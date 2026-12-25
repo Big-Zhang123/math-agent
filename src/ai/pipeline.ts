@@ -7,6 +7,7 @@ import { allowedKnowledge } from '../time';
 import { KB } from '../data/kb';
 import { parseScript } from '../script/md';
 import { verifyScript, type VerifyResult } from '../script/verify';
+import { detectDefinition } from '../definition';
 import { sceneIdsFor } from '../render/scene';
 import { enrichFigureLayout, figureLayoutNotes, relayoutFigureSpec } from '../render/layout';
 
@@ -233,6 +234,8 @@ export function buildProblem(ocr: OCRResult): Problem {
     confidence: ocr.subjectConfidence,
   };
   problem.system = routeSystem(problem);
+  // 新定义题：先识别「给出如下定义 / 将…称为…」并生成『读懂定义』页（图 + 文字翻译 + 最小例子）
+  problem.definition = detectDefinition(problem);
   return problem;
 }
 
@@ -258,7 +261,7 @@ export async function solveProblem(rt: ProviderRuntime, problem: Problem, today:
     provider: rt.provider, apiKey: rt.apiKey, baseUrl: rt.baseUrl, model,
     messages: [
       { role: 'system', content: SYSTEM_PROMPT + '\n\n' + knowledgeBlock(allowed) },
-      { role: 'user', content: userContent + '\n\n' + solvePrompt(problem.system, allowed, problem.hasFigure, undefined, problem.subQuestions) },
+      { role: 'user', content: userContent + '\n\n' + solvePrompt(problem.system, allowed, problem.hasFigure, undefined, problem.subQuestions, !!problem.definition) },
     ],
     maxTokens: solveMaxTokens, temperature: 0.3, signal, timeoutMs: 300000, thinking: 'low',
   });

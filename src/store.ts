@@ -1,4 +1,5 @@
 import type { AppConfig, OCRResult, Problem, SystemKind } from './contracts';
+import { HALF_SEGMENT_DEFINITION } from './definition';
 import providersJson from './data/providers.json';
 
 export const PROVIDERS = providersJson.providers as unknown as import('./contracts').ProviderDef[];
@@ -313,6 +314,7 @@ export const DEMO_NL_PROBLEM: Problem = {
   ],
   system: 'numberline', hasFigure: false, figureSpec: null, figureMode: 'deriveOwn',
   knowledge: ['K_NUMBER_LINE', 'K_SEG_LENGTH', 'K_SEG_SUM', 'K_SEG_MIDPOINT', 'K_ABS', 'K_SOLVE_EQ', 'K_APP_EQ'],
+  definition: HALF_SEGMENT_DEFINITION,
 };
 
 export const DEMO_NL_MD_1 = `# 解法一 · 第(1)问 按定义检验
@@ -331,9 +333,9 @@ export const DEMO_NL_MD_1 = `# 解法一 · 第(1)问 按定义检验
 @seg M3,N3
 ## 步骤
 ### S1
-∵ C2 | 数轴上两点距离 = 右边点表示的数 − 左边点表示的数
-@focus cond=C2
-∴ OA = 0 − (−6) = 6，OB = 12 − 0 = 12。
+∵ C1,C2 | 按定义：在 OA 上取一点 M、在 OB 上取一点 N，只要 MN = ½(OA+OB)，MN 就是 OA 与 OB 的一条半生线段
+@focus cond=C1,C2
+∴ 先算两条线段的长：OA = 0 − (−6) = 6，OB = 12 − 0 = 12。
 @check K1 | let a=0-(-6); expect a=6
 @check K2 | let b=12-0; expect b=12
 ### S2
@@ -371,10 +373,10 @@ export const DEMO_NL_MD_2 = `# 解法二 · 第(2)①问 列方程求 t
 @ghost G2 "运动到 t=2 时，P=2、Q=8：AP=8、BQ=4，而 PQ=6=½(8+4)，PQ 恰好是 AP 与 BQ 的“半生线段”。" cond=C4,C5 t=2
 ## 步骤
 ### S1
-∵ C4 | P 从 O 以每秒 1 个单位向右，Q 从 B 以每秒 2 个单位向左
-@focus cond=C4
+∵ C1,C4 | 按定义：在 AP 上取一点、在 BQ 上取一点，两点距离 = ½(AP+BQ)；这里 M 就是 P、N 就是 Q
+@focus cond=C1,C4
 @anim t=2
-∴ t 秒后 P 表示的数为 t，Q 表示的数为 12−2t；相遇时 t=12−2t，得 t=4，所以 0≤t≤4。
+∴ PQ 是 AP 与 BQ 的半生线段，就是要满足 PQ = ½(AP+BQ)。t 秒后 P 表示的数为 t，Q 表示的数为 12−2t；相遇时 t=12−2t，得 t=4，所以 0≤t≤4。
 @check K1 | let t=4; q=12-2*t; expect q=4
 ### S2
 ∵ C4,S1 | 数轴上右边的数减左边的数表示线段长
@@ -413,15 +415,15 @@ export const DEMO_NL_MD_3 = `# 解法三 · 第(2)②问 m=4 时 t=2
 @seg B,Q
 @seg R,Q
 ## 思路
-@ghost G1 "P、Q、A、B 同时出发：P、Q 相向而行，A 向左、B 向右以每秒 m 个单位运动，R 始终是 AP 的中点。" cond=C4,C6,C7 t=1
+@ghost G1 "按定义，P 在 AP 上、Q 在 BQ 上，只要 PQ=½(AP+BQ) 就是半生线段。现在 P、Q 相向而行，A 向左、B 向右以每秒 m 个单位运动，R 始终是 AP 的中点。" cond=C1,C4,C6,C7 t=1
 @ghost G2 "取 m=4 运动到 t=2：A=−14、B=20、P=2、Q=8、R=−6。AP=16、BQ=12、RQ=14，而 ½(16+12)=14，所以 RQ 恰好是 AP 与 BQ 的“半生线段”。" cond=C6,C7,C8 t=2
 @ghost G3 "由 (m+8)t=24 且 m 为正整数，得 m+8=12 或 24，即 m=4（t=2）或 m=16（t=1），注意分类讨论。" cond=C8 t=2
 ## 步骤
 ### S1
-∵ C4,C6 | t 秒后各点表示的数
-@focus cond=C4,C6
+∵ C1,C4,C6 | 按定义：AP 上取一点、BQ 上取一点，两点距离 = ½(AP+BQ)；这里 M 就是 P、N 就是 Q
+@focus cond=C1,C4,C6
 @anim t=2
-∴ P=t，Q=12−2t，A=−6−mt，B=12+mt；AP=t−(−6−mt)=6+(m+1)t，BQ=(12+mt)−(12−2t)=(m+2)t。
+∴ 这里的半生线段就是 PQ = ½(AP+BQ)。t 秒后各点表示的数：P=t，Q=12−2t，A=−6−mt，B=12+mt；AP=t−(−6−mt)=6+(m+1)t，BQ=(12+mt)−(12−2t)=(m+2)t。
 @check K1 | let m=4; t=2; ap=6+(m+1)*t; expect ap=16
 @check K2 | let m=4; t=2; bq=(m+2)*t; expect bq=12
 ### S2
@@ -479,10 +481,10 @@ export const DEMO_NL_MD_4 = `# 解法四 · 第(2)②问 m=16 时 t=1
 @ghost G2 "运动到 t=1：A=−22、B=28、P=1、Q=10、R=−10.5。AP=23、BQ=18、RQ=20.5，而 ½(23+18)=20.5，所以 RQ 恰好是 AP 与 BQ 的“半生线段”。" cond=C6,C7,C8 t=1
 ## 步骤
 ### S1
-∵ C4,C6 | t 秒后各点表示的数
-@focus cond=C4,C6
+∵ C1,C4,C6 | 按定义：AP 上取一点、BQ 上取一点，两点距离 = ½(AP+BQ)；这里 M 就是 P、N 就是 Q
+@focus cond=C1,C4,C6
 @anim t=1
-∴ P=t，Q=12−2t，A=−6−mt，B=12+mt；AP=6+(m+1)t，BQ=(m+2)t。
+∴ 这里的半生线段就是 PQ = ½(AP+BQ)。t 秒后 P=t，Q=12−2t，A=−6−mt，B=12+mt；AP=6+(m+1)t，BQ=(m+2)t。
 @check K1 | let m=16; t=1; ap=6+(m+1)*t; expect ap=23
 @check K2 | let m=16; t=1; bq=(m+2)*t; expect bq=18
 ### S2

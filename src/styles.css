@@ -897,3 +897,38 @@ html[data-device="phone"] .seg-ui .seg-btn { min-height: 44px; }
 .nl-point-value { font-family: var(--font); font-size: 17px; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
 .nl-seg-label { font-family: var(--font); font-size: 16px; font-weight: 600; fill: #0f766e; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
 .nl-err { font-family: var(--font); font-size: 14px; fill: #b91c1c; }
+
+/* ===== 读懂定义（新定义题第一页：图 + 文字把新公式讲清楚） ===== */
+.sol-switch { flex-wrap: wrap; row-gap: 2px; }
+.sol-switch .def-tab { color: #1d4ed8; font-weight: 650; }
+.sol-switch .def-tab.on { color: #1d4ed8; border-bottom-color: #1d4ed8; }
+.def-svg { display: block; width: 100%; height: auto; background: linear-gradient(180deg, #fbfdff 0%, #fff 82%); }
+.def-svg-title { font-family: var(--font); font-size: 23px; font-weight: 600; fill: #1c1c1e; }
+.def-svg-formula { font-family: var(--math); font-size: 30px; font-weight: 700; fill: #1d4ed8; }
+.def-svg-eq { font-family: var(--math); font-size: 50px; font-weight: 700; fill: #b45309; }
+.def-pt { font-family: var(--font); font-size: 27px; font-weight: 600; font-style: italic; }
+.def-len { font-family: var(--math); font-size: 23px; font-weight: 600; }
+.def-badge { font-family: var(--font); font-size: 18px; font-weight: 600; }
+.def-note { font-family: var(--font); font-size: 20px; font-weight: 500; fill: #475569; }
+.def-eq { font-family: var(--math); font-size: 27px; font-weight: 600; fill: #1c1c1e; }
+.def-ok { font-family: var(--font); font-size: 21px; font-weight: 600; fill: #15803d; }
+.def-no { font-family: var(--font); font-size: 19px; font-weight: 500; fill: #9ca3af; }
+.def-bar { animation: defGrow .9s cubic-bezier(.2, .8, .2, 1) both; animation-delay: var(--d, 0s); }
+@keyframes defGrow { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .def-bar { animation: none; } }
+.def-stage { margin-top: 12px; }
+.def-text { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 14px 16px 12px; display: grid; gap: 10px; }
+.def-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.def-tag { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #e8f0ff; border: 1px solid #bfd3ff; border-radius: 999px; padding: 2px 10px; letter-spacing: .04em; }
+.def-term { font-size: 20px; font-weight: 700; color: #1c1c1e; }
+.def-sentence { font-size: 16px; line-height: 1.9; color: #1c1c1e; }
+.def-sentence-lbl { display: inline-block; font-size: 12px; font-weight: 650; color: #64748b; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 6px; margin-right: 8px; vertical-align: 2px; }
+.def-formula { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: #eef4ff; border: 1px solid #bfd3ff; }
+.def-formula-lbl { font-size: 12.5px; font-weight: 700; color: #1d4ed8; letter-spacing: .04em; }
+.def-formula code { font-family: var(--math); font-size: 27px; font-weight: 700; color: #1d4ed8; }
+.def-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 16.5px; line-height: 1.8; color: #1c1c1e; }
+.def-keys { border-left: 3px solid #f0c36a; background: #fffaf0; border-radius: 0 8px 8px 0; padding: 8px 12px; font-size: 15.5px; line-height: 1.8; }
+.def-sub { font-size: 12.5px; font-weight: 700; color: #8a5a12; margin-bottom: 2px; }
+.def-keys ul { margin: 0; padding-left: 18px; }
+.def-example { font-size: 15.5px; line-height: 1.8; color: #0f5132; background: #ecfdf3; border: 1px solid #b7ebc9; border-radius: 8px; padding: 8px 12px; }
+.def-start-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 2px; }

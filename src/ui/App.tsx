@@ -18,6 +18,8 @@ import { buildModelReport, recommendModels, type ModelFit, type ModelReport } fr
 import { keyFor, pickFreeProvider } from '../ai/freePool';
 import { Figure } from './Figure';
 import { NumberLine } from './NumberLine';
+import { DefinitionBoard, DefinitionText } from './DefinitionView';
+import { detectDefinition } from '../definition';
 import { angleColorMap } from '../render/scene';
 import { MathText, plainMath } from './mathText';
 import { exportLongImage } from './exportLongImage';
@@ -879,7 +881,11 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
   problem: Problem; solutions: SolvedScript[]; originalImage: string | null; today: string; enrollYear: number; engineering: boolean; device: DeviceKind; onHome: () => void;
 }) {
   const [solIdx, setSolIdx] = useState(0);
-  const sol = solutions[solIdx];
+  // 新定义题：题首永远先展示『读懂定义』（图 + 文字把新公式讲清楚），看懂后再进入小问
+  const def = useMemo(() => problem.definition ?? detectDefinition(problem), [problem]);
+  const [defView, setDefView] = useState<boolean>(!!def);
+  useEffect(() => { setDefView(!!def); setSolIdx(0); }, [problem]);
+  const sol = solutions[Math.min(solIdx, Math.max(0, solutions.length - 1))];
   const script: ParsedScript = sol.script;
   const steps = script.steps;
   const ghosts = script.ghosts;
@@ -901,7 +907,7 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
   const finalOps = useMemo(() => steps.flatMap(s => s.figOps), [steps]);
 
   const doExport = async () => {
-    if (exporting) return;
+    if (exporting || defView) return;
     setExporting(true);
     try {
       const svg = exportRef.current?.querySelector('svg') ?? null;
@@ -970,9 +976,11 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
     [problem, solutions],
   );
   const condHighlight = new Set(step?.focus?.conds ?? []);
+  // 读懂定义页：题干里高亮定义原句
+  if (defView && def?.condId) condHighlight.add(def.condId);
   step?.reasons.forEach(r => r.refs.forEach(ref => { if (/^C\d+$/.test(ref)) condHighlight.add(ref); }));
   // 思路动画也关联题目证据：当前思路卡对应的条件在题干里高亮
-  if (stepIdx < 0) for (const c of ghostConds) if (/^C\d+$/.test(c)) condHighlight.add(c);
+  if (!defView && stepIdx < 0) for (const c of ghostConds) if (/^C\d+$/.test(c)) condHighlight.add(c);
   // 之前步骤已经用过的条件：题干里保留浅色下划线，当前步骤用到的条件用琥珀色高亮
   const usedCondIds = useMemo(() => {
     const used = new Set<string>();
@@ -996,18 +1004,20 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
   const stepHighlight = new Set(step?.focus?.steps ?? []);
   step?.reasons.forEach(r => r.refs.forEach(ref => { if (/^S\d+$/.test(ref)) stepHighlight.add(ref); }));
 
-  const goStep = (n: number) => { setStepIdx(Math.max(minStep, Math.min(maxStep, n))); };
+  const goStep = (n: number) => { setDefView(false); setStepIdx(Math.max(minStep, Math.min(maxStep, n))); };
   const next = () => {
+    if (defView) { setDefView(false); return; }
     if (stepIdx < 0) { if (ghosts.length > 0 && ghostIdx < ghosts.length - 1) { setGhostIdx(ghostIdx + 1); return; } goStep(0); return; }
     if (stepIdx < maxStep) goStep(stepIdx + 1);
   };
   const prev = () => {
+    if (defView) return;
     if (stepIdx < 0) { if (ghostIdx > 0) setGhostIdx(ghostIdx - 1); return; }
     if (stepIdx === 0) { setStepIdx(-1); setGhostIdx(Math.max(0, (ghosts.length || 1) - 1)); return; }
     goStep(stepIdx - 1);
   };
-  const prevDisabled = stepIdx < 0 && ghostIdx <= 0;
-  const nextDisabled = stepIdx >= maxStep;
+  const prevDisabled = defView ? true : (stepIdx < 0 && ghostIdx <= 0);
+  const nextDisabled = defView ? false : stepIdx >= maxStep;
   // 手机 / 平板：在纸面上左右滑动翻页（不拦截滑块、按钮、输入框的触摸）
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const onTouchStart = (e: TouchEvent) => {
@@ -1050,10 +1060,15 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
       <div class="card solve-sheet paper">
         <div class="paper-top">
           <span class="paper-subject">{SYS_LABEL[problem.system]}</span>
-          {solutions.length > 1 && (
+          {(def || solutions.length > 1) && (
             <div class="sol-switch" role="tablist" aria-label="解法">
+              {def && (
+                <button role="tab" aria-selected={defView} class={`sol-btn def-tab ${defView ? 'on' : ''}`} onClick={() => { setDefView(true); setShowOrig(false); }} title={`先读懂新定义：${def.formula || def.term}`}>
+                  读懂定义
+                </button>
+              )}
               {solutions.map((s, i) => (
-                <button key={i} role="tab" aria-selected={i === solIdx} class={`sol-btn ${i === solIdx ? 'on' : ''}`} onClick={() => { if (i === solIdx) return; setSolIdx(i); setStepIdx(-1); setGhostIdx(0); setShowOrig(false); }} title={`${s.name}${s.easeNote ? `：${s.easeNote}` : ''}`}>
+                <button key={i} role="tab" aria-selected={!defView && i === solIdx} class={`sol-btn ${!defView && i === solIdx ? 'on' : ''}`} onClick={() => { const wasDef = defView; setDefView(false); if (!wasDef && i === solIdx) return; setSolIdx(i); setStepIdx(-1); setGhostIdx(0); setShowOrig(false); }} title={`${s.name}${s.easeNote ? `：${s.easeNote}` : ''}`}>
                   {s.group || `解法${i + 1}`}
                 </button>
               ))}
@@ -1084,25 +1099,35 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
 
         <div class="solve-sec board-card">
           <div class={`board ${problem.system === 'number' ? 'no-board' : ''}`}>
-            {problem.system === 'number'
-              ? <div class="figure-empty"><span>只做分步推导，不画图</span></div>
-              : problem.system === 'numberline'
-                ? <NumberLine spec={nlSpec} t={motionT} height={430} />
-                : <Figure spec={problem.figureSpec} activeIds={figActive} ops={cumOps} ghost={currentGhost} angleColors={allAngleColors} motion={motion} motionT={motionT} height={430} />}
-            {showOrig && originalImage && <img class="orig-overlay" src={originalImage} alt="原图（含手写涂画）" />}
+            {defView && def
+              ? <DefinitionBoard def={def} />
+              : problem.system === 'number'
+                ? <div class="figure-empty"><span>只做分步推导，不画图</span></div>
+                : problem.system === 'numberline'
+                  ? <NumberLine spec={nlSpec} t={motionT} height={430} />
+                  : <Figure spec={problem.figureSpec} activeIds={figActive} ops={cumOps} ghost={currentGhost} angleColors={allAngleColors} motion={motion} motionT={motionT} height={430} />}
+            {!defView && showOrig && originalImage && <img class="orig-overlay" src={originalImage} alt="原图（含手写涂画）" />}
           </div>
           <div class="fig-tools">
-            {originalImage && problem.hasFigure && (
+            {!defView && originalImage && problem.hasFigure && (
               <button class="link-btn" onClick={() => setShowOrig(v => !v)}>{showOrig ? '收起原图' : '看原图'}</button>
             )}
-            {stepIdx >= 0 && (
+            {!defView && stepIdx >= 0 && (
               <button class="link-btn" onClick={() => { setStepIdx(-1); setGhostIdx(0); }}>从头再看</button>
             )}
           </div>
         </div>
 
         <div class="solve-sec play-card">
-          {stepIdx < 0 ? (
+          {defView && def ? (
+            <div class="def-stage">
+              <DefinitionText
+                def={def}
+                onStart={() => setDefView(false)}
+                startLabel={solutions.length > 1 && solutions[0]?.group && solutions[0].group !== '-' ? `看懂啦，开始做${solutions[0].group} →` : '看懂啦，开始一步步推导 →'}
+              />
+            </div>
+          ) : stepIdx < 0 ? (
             <div class="idea-stage">
               <div class="idea-head">
                 <span class="idea-tag">思路动画{ghosts.length ? ` · ${Math.min(ghostIdx + 1, ghosts.length)} / ${ghosts.length}` : ''}</span>
@@ -1207,12 +1232,13 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
               <span class="paper-note">工程模式 · {today} · 已学 {allowedKnowledge(today, enrollYear).length} 条 · 校验{sol.verify.ok ? '通过' : '未通过'}（{sol.verify.checks.length} 处 @check，{sol.verify.issues.length} 条提示）</span>
             )}
             <span class="paper-links">
-              <button class="link-btn" onClick={doExport} disabled={exporting}>{exporting ? '生成中…' : '导出长图'}</button>
+              {!defView && <button class="link-btn" onClick={doExport} disabled={exporting}>{exporting ? '生成中…' : '导出长图'}</button>}
               <button class="link-btn" onClick={onHome}>换一道题</button>
             </span>
           </div>
 
-          {/* 左右两个翻页按钮 + 底部圆点进度：看过的是实心，没看过的是空心 */}
+          {/* 左右两个翻页按钮 + 底部圆点进度：看过的是实心，没看过的是空心；读懂定义页不显示圆点 */}
+          {!defView && (
           <div class="pager">
             <button class="pager-btn prev" aria-label="上一步" title="上一步（←）" disabled={prevDisabled} onClick={prev}>←</button>
             <div class="pager-dots" role="tablist" aria-label="推导进度">
@@ -1233,8 +1259,9 @@ function SolveView({ problem, solutions, originalImage, today, enrollYear, engin
             </div>
             <button class="pager-btn next" aria-label="下一步" title="下一步（→）" disabled={nextDisabled} onClick={next}>→</button>
           </div>
+          )}
           <p class="key-hint">
-            {device === 'desktop' ? '← / → 翻页' : device === 'tablet' ? '左右滑动，或点两侧的箭头翻页' : '左右滑动，或点底部箭头翻页'} · 自动讲解可能有误，以教材和老师为准
+            {defView ? '先看懂新定义：图里的公式怎么来的、每个词什么意思；看完再开始做小问' : device === 'desktop' ? '← / → 翻页' : device === 'tablet' ? '左右滑动，或点两侧的箭头翻页' : '左右滑动，或点底部箭头翻页'} · 自动讲解可能有误，以教材和老师为准
           </p>
         </div>
       </div>

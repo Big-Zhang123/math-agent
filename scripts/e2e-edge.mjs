@@ -200,10 +200,18 @@ try {
 
   // 1b) 动态示例：数轴系统「数轴上的半生线段」——翻页触发的数轴实时动画（无进度条/播放按钮，不能拖时间）
   await ev(clickText('看动态演示'));
-  const nlDemoReady = await waitFor(`!!document.querySelector('.board .nl-svg') && document.querySelectorAll('.sol-btn').length === 4 && !document.querySelector('.motion-bar') && !document.querySelector('.solve input[type=range]')`, 7000);
-  const nlTabs = await ev(`[...document.querySelectorAll('.sol-btn')].map(b => b.innerText)`);
-  ok('动态示例进入数轴播放器：4 个解法（第(1)问 /(2)①/(2)② m=4 / m=16），没有进度条/播放按钮', nlDemoReady && nlTabs.includes('第(1)问') && nlTabs.some(t => t.includes('(2)①')) && nlTabs.some(t => t.includes('m=4')) && nlTabs.some(t => t.includes('m=16')), JSON.stringify(nlTabs));
+  // 新定义题：题首先展示「读懂定义」页（图 + 文字讲清楚新公式），不会直接开始推导小问
+  const defReady = await waitFor(`!!document.querySelector('.board .def-svg') && !!document.querySelector('.def-text') && document.querySelectorAll('.sol-btn').length === 5 && document.querySelectorAll('.pager').length === 0`, 7000);
+  const defInfo = await ev(`(() => ({ tabs: [...document.querySelectorAll('.sol-btn')].map(b => b.innerText.trim()), on: document.querySelector('.sol-btn.on')?.innerText.trim() || '', formula: document.querySelector('.def-formula code')?.textContent || '', svgFormula: document.querySelector('.board .def-svg .def-svg-formula')?.textContent || '', bars: document.querySelectorAll('.board .def-svg .def-bar').length, lines: [...document.querySelectorAll('.def-lines li')].map(e => e.innerText), keys: [...document.querySelectorAll('.def-keys li')].map(e => e.innerText), example: document.querySelector('.def-example')?.innerText || '', hl: [...document.querySelectorAll('.q-card .stem .hl-given.on')].map(e => e.textContent).join('') }))()`);
+  ok('新定义题（半生线段）进入后第一页是『读懂定义』：图示 .def-svg + 公式 MN = ½(AB + CD) + 3 条拆解 + 关键词 + 最小例子，题干高亮定义原句，暂不显示推导圆点', defReady && defInfo.tabs[0] === '读懂定义' && defInfo.on === '读懂定义' && defInfo.formula.includes('MN = ½(AB + CD)') && defInfo.svgFormula.includes('MN = ½(AB + CD)') && defInfo.bars >= 4 && defInfo.lines.length === 3 && defInfo.lines.join('').includes('½(AB+CD)') && defInfo.keys.length >= 2 && defInfo.keys.join('').includes('分别存在一点') && defInfo.example.includes('AB=6、CD=12') && defInfo.example.includes('MN=9') && defInfo.hl.includes('半生线段'), JSON.stringify(defInfo).slice(0, 420));
+  await ev(clickText('看懂啦'));
+  const afterDef = await waitFor(`!!document.querySelector('.board .nl-svg') && !!document.querySelector('.pager') && document.querySelector('.sol-btn.on')?.innerText.trim() === '第(1)问'`, 5000);
+  ok('点「看懂啦，开始做第(1)问」后进入第(1)问的数轴推导，读懂定义页可随时点回来', afterDef && await ev(`(() => { document.querySelector('.def-tab')?.click(); return true; })()`) && await waitFor(`!!document.querySelector('.board .def-svg') && !!document.querySelector('.def-text')`, 3000));
   const clickSolTab = (needle) => `(() => { const b = [...document.querySelectorAll('.sol-btn')].find(e => e.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(needle)})); b?.click(); return !!b; })()`;
+  await ev(clickSolTab('第(1)问')); await sleep(400);
+  const nlDemoReady = await waitFor(`!!document.querySelector('.board .nl-svg') && document.querySelectorAll('.sol-btn').length === 5 && !document.querySelector('.motion-bar') && !document.querySelector('.solve input[type=range]')`, 7000);
+  const nlTabs = await ev(`[...document.querySelectorAll('.sol-btn')].map(b => b.innerText.trim())`);
+  ok('动态示例进入数轴播放器：读懂定义 + 4 个解法（第(1)问 /(2)①/(2)② m=4 / m=16），没有进度条/播放按钮', nlDemoReady && nlTabs[0] === '读懂定义' && nlTabs.includes('第(1)问') && nlTabs.some(t => t.includes('(2)①')) && nlTabs.some(t => t.includes('m=4')) && nlTabs.some(t => t.includes('m=16')), JSON.stringify(nlTabs));
   // 第(2)①问：思路卡 G1 t=1 → 翻页 G2 t=2：数轴上 P、Q 实时相向运动，t=2 时 P=2、Q=8，AP=8、BQ=4、PQ=6
   await ev(clickSolTab('(2)①')); await sleep(450);
   const pG1 = await waitFor(`document.querySelector('.board .nl-point[data-point-id="P"]')?.getAttribute('data-value') === '1'`, 4000, 100);
@@ -388,6 +396,9 @@ try {
   await ev(`document.querySelector('.settings button[data-ui-scale="1"]')?.click(); true`); await sleep(300);
   const zoom1 = await ev(`({ zoom: getComputedStyle(document.documentElement).zoom, cfg: JSON.parse(localStorage.getItem('mathagent.cfg.v1') || '{}').uiScale })`);
   ok('界面大小恢复标准 100%', zoom1.zoom === '1' && zoom1.cfg === 1, JSON.stringify(zoom1));
+  // 先把模拟日期拨回 2026-12-20 再比较（真实系统日期可能已经晚于 12-23，否则 48→48 测不出增加）
+  await ev(`(() => { const el = document.querySelector('.settings input[type=date]'); el.value = '2026-12-20'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+  await sleep(450);
   const beforeCnt = await ev(`[...document.querySelectorAll('.settings .muted.small')].map(e => e.innerText || '').find(t => /允许 \\d+ 条知识/.test(t)) || ''`);
   await ev(`(() => { const el = document.querySelector('.settings input[type=date]'); el.value = '2026-12-23'; el.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   await sleep(500);

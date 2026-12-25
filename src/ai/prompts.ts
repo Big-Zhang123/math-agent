@@ -94,7 +94,7 @@ export const P1_OCR_PROMPT = `你现在只做「抄录 + 清晰度评估 + 学�
      * 坐标 x,y 对 figures 里的图不再重要（程序按 figures 重排），但你仍要把 points/elements 里这些点的字母写全，方便脚本引用。
 9. 只输出 JSON。`;
 
-export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: boolean, seedHint?: string, subQuestions?: Array<{ label?: string; text: string }>): string {
+export function solvePrompt(system: SystemKind, allowed: KBEntry[], hasFigure: boolean, seedHint?: string, subQuestions?: Array<{ label?: string; text: string }>, hasDefinition = false): string {
   const sysRules: Record<SystemKind, string> = {
     angle: `本系统是角度系统。可用 @fig 图形指令；图形元素 id 由原图与模板决定（点 pt_X、射线 ray_OA、线段 seg_AB、角弧 arc_AOB、角平分线 bisector_OM、标签 label_*）。有原图时只能用 figureSpec 里已有的点/线/弧/角；不要发明原图没有的线或另一种位置的图。`,
     segment: `本系统是线段系统。可用 @fig 图形指令；元素 id：点 pt_X、线段 seg_AB、等长刻度、点徽标。有原图时只能用 figureSpec 里已有的元素。`,
@@ -117,6 +117,12 @@ ${sysRules[system]}
 ${knowledgeBlock(allowed)}
 ${hasFigure ? '本题有原图（图例）：只能按图例构型，不得另画其他位置的图；图中坐标已按图例构型由程序重新算准。' : '本题无原图：若存在不同构型/分类讨论，请在适用解法中分情况处理。'}
 ${(subQuestions && subQuestions.length > 1) ? `【本题有 ${subQuestions.length} 个小问，必须全部作答】\n${subQuestions.map((q, i) => `${q.label || `(${i + 1})`} ${q.text}`).join('\n')}\n要求：按小问顺序逐个解答（可写在同一解法的连续步骤里，也可每个小问一个解法并用 case=第(1)问 / 第(2)①问 标明）；每个小问都要有明确结论，@meta answer 要写全所有小问的答案；**绝不能只答第一问就结束**。\n` : ''}
+${hasDefinition ? `【新定义题 · 必读】题干里有新定义（“给出如下定义”“将…称为/称作/叫做…”“若…则称…”）。
+程序已经在题首自动生成第一页「读懂定义」：定义原句 + 新公式 + 图示 + 文字拆解 + 最小例子，学生先看懂定义再进入小问。所以：
+1) 不需要你另写「读懂定义」解法，直接按小问作答；
+2) 每个小问的第一个步骤（S1）必须先用一句话把定义公式翻译成这个具体小问里的关系——写清公式两边在本问中分别是哪条线段/哪个角，例如「由定义，PQ=½(AP+BQ)，这里 PQ 是 AP 上一点与 BQ 上一点连成的线段，AP、BQ 分别是…」——然后再列式推导；
+3) 严禁写「没有思路」「无法求解」「不会做」「略」这类放弃性的话，也不许跳过定义直接列方程；必须从定义出发一步一步推导。
+` : ''}
 
 【MathScript-MD 语法（每个解法一份完整脚本）】
 # 解法一 · 方法名
@@ -139,6 +145,7 @@ ${(subQuestions && subQuestions.length > 1) ? `【本题有 ${subQuestions.lengt
 - 思路卡（@ghost）：每张卡必须写 fig=（这张卡涉及的图上元素：ray_XX、seg_XX、arc_XYZ、pt_X，用逗号分隔）和 cond=（这张卡对应的题目条件 C#，可多个）；播放思路动画时，题干里对应条件与图上对应角度/线段会同步高亮（其余变暗），并在卡片下方显示「依据」。例如：@ghost G1 "OC 把 ∠AOB 分成两个角。" fig=ray_OA,ray_OC,ray_OB,arc_AOB cond=C1,C2 arc OA>OC "∠AOC" ; arc OC>OB "∠BOC"。fig= / cond= 写在旁白之后、绘图 op 之前。
 - **动态题的分步动画（没有进度条，翻到哪一页就实时动到哪一时刻）**：每个解法必须在「## 步骤」之前写「## 运动」把**所有会动的东西**写成关于 t 的公式（见下）；**每一张思路卡（@ghost）都要写 t=数值**（这张卡对应的关键时刻，如 t=3、t=6），进入这张卡时图形会从上一页的时刻实时运动到 t；**每一个含运动或代入了 t 的步骤都要在该步写 @anim t=数值**（如 @anim t=6），进入这一步时同样实时运动到该时刻；不需要动的步骤不要写 @anim。求「动角/动点运动到某位置（如三等分点、平分线、重合、停止）」需要分类讨论时：每个关键位置各写一张思路卡，各写自己的 t=…，用 split AOB:3（画两条虚线三等分线）或 arc 标出此时的关键角/位置，并在旁白里提醒「这里要分类讨论」；后面的思路卡再运动到下一个位置（如另一个三等分点、另一侧）。例：@ghost G1 "OC 转到 ∠AOB 的三等分线，注意分类讨论。" fig=ray_OA,ray_OB,ray_OC,arc_AOB cond=C2 t=2 arc OA>OC "∠AOC" ; split AOB:3
 - 没有任何运动、也没有代入 t 的普通题不要写 @anim / t=。
+- 永远不要写「没有思路」「无法求解」「不会做」之类的放弃性文字；再难的新定义题/压轴题也要从定义和条件出发，一步一步写推导（每步 ∵ 依据 + ∴ 结论）。
 - 每个含具体数值的 ∴ 结论所在步骤都必须有 @check（let 子句算一遍再 expect）。@check 的变量用字母；不要用未赋值变量。
 - 不得出现未学知识或超纲术语（如三角形内角和、勾股定理、对顶角、邻角互补等，除非在允许清单）。
 - 角度/线段系统：按题目意图给出 1–3 种自然存在的解法（不同思路，不硬凑；只有一种就只给一种）；每个解法 ease 1 最直观、2 较稳、3 换思路。解法之间最终答案必须一致。

@@ -258,6 +258,10 @@ export function verifyScript(script: ParsedScript, problem: Problem, opts: Verif
       err('E_CHECK_MISSING', `${st.sid} 的结论含数值，但本步没有 @check 复算`, st.line);
     }
     if (st.checks.length && st.conclusions.length === 0) warn('E_STEP_EMPTY', `${st.sid} 有 @check 但没有 ∴ 结论`, st.line);
+    // 新定义题/难题：严禁“没有思路、无法求解、不会做”这类放弃性文字，必须从定义出发一步步推导
+    const stepAll = [...st.conclusions.map(c => c.text), ...st.notes].join(' ');
+    const giveUp = /没有思路|没思路|无法求解|无法解答|不会做|做不出来|解不出来|超出(?:我的|当前)?能力/.exec(stepAll);
+    if (giveUp) err('E_GIVE_UP', `${st.sid} 出现放弃性文字「${giveUp[0]}」：必须从定义和条件出发一步步推导，或写清“存在/不存在”的完整理由`, st.line);
 
     seenSids.push(st.sid);
   }
